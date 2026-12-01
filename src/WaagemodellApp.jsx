@@ -147,6 +147,9 @@ export default function WaagemodellApp() {
       const breite = Math.min(vp.w - 32, 1120);
       const spalte = zeigeProt ? 460 + Math.max(0, breite - 16 - 460 - 320) / 2 : breite;
       const proWaage = twoUp && spalte >= 820 ? spalte / 2 - 8 : spalte;
+      /* Im Lernpfad steht die Aufgabenleiste über der Waage: Dann darf die Waage
+         kleiner werden, damit Waage und Kiste zusammen auf den Bildschirm passen. */
+      if (lp) return clamp(Math.min((proWaage - 10) / 410, (vp.h - 470) / (stilHoehe + 7)), 0.7, 1.6);
       return clamp(Math.min((proWaage - 10) / 410, (vp.h - 330) / (stilHoehe + 7)), 1, 1.6);
     }
     const cols = twoUp && landscape ? 2 : 1;
@@ -154,7 +157,7 @@ export default function WaagemodellApp() {
     const paneW = (landscape ? vp.w * anteil : vp.w) - 60;
     const paneH = (landscape ? vp.h - (bare ? 90 : 170) : vp.h * (twoUp ? 0.30 : 0.52) + (bare ? 60 : 0)) - 20;
     return clamp(Math.min(paneW / (cols * 410), paneH / (stilHoehe + 7)), 0.6, 2.6);
-  }, [presenting, vp, landscape, twoUp, bare, ansicht, stilHoehe, zeigeProt]);
+  }, [presenting, vp, landscape, twoUp, bare, ansicht, stilHoehe, zeigeProt, !!lp]);
   /* Eigener Faktor für die Schriftgröße im Protokoll */
   const zP = useMemo(() => {
     if (!presenting) return 1;
@@ -359,13 +362,21 @@ export default function WaagemodellApp() {
   };
   useEffect(() => {
     if (!dragView) return;
+    /* Am oberen oder unteren Rand mitscrollen: Auf dem iPad passen Kiste und
+       Waagschalen nicht immer zugleich auf den Bildschirm. */
+    let rand = 0, raf = 0;
+    const scrollen = () => { if (rand) { window.scrollBy(0, rand); raf = requestAnimationFrame(scrollen); } else raf = 0; };
     const move = (e) => {
       const d = dragRef.current; if (!d) return;
+      const h = window.innerHeight || 0;
+      rand = e.clientY < 70 ? -14 : h && e.clientY > h - 70 ? 14 : 0;
+      if (rand && !raf) raf = requestAnimationFrame(scrollen);
       if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 6) d.moved = true;
       setDragView({ kind: d.kind, sign: d.sign, menge: d.menge, from: d.from, x: e.clientX, y: e.clientY });
       setHot(dropTargetAt(e.clientX, e.clientY));
     };
     const up = (e) => {
+      rand = 0;
       const d = dragRef.current; dragRef.current = null; setDragView(null); setHot(null);
       if (!d) return;
       handleDrop(d, dropTargetAt(e.clientX, e.clientY));
@@ -373,12 +384,12 @@ export default function WaagemodellApp() {
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
-    return () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
+    return () => { rand = 0; if (raf) cancelAnimationFrame(raf); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
   }, [dragView, scales, coupled, anti, activeId, ctxKey, phase, stage]);
 
   const pieceActivate = (kind, from) => {
     if (nurProbieren) return;
-    const m = from.menge || 1;
+    const m = 1; /* Tastatur wie Tippen: ein Teil */
     if (phase === "bauen") buildDrop(from.scaleId, from.side, kind, -from.sign * m);
     else if (coupled) bothSides(from.scaleId, kind, -from.sign * m);
     else oneSide(from.scaleId, from.side, kind, -from.sign * m);
@@ -425,10 +436,12 @@ export default function WaagemodellApp() {
     const bauen = phase === "bauen";
     const fromPan = d.from !== "tray";
     const m = d.menge || 1;
-    const take = () => (bauen ? buildDrop(d.from.scaleId, d.from.side, d.kind, -d.from.sign * m)
-      : coupled ? bothSides(d.from.scaleId, d.kind, -d.from.sign * m)
-        : oneSide(d.from.scaleId, d.from.side, d.kind, -d.from.sign * m));
-    if (!d.moved && fromPan) { take(); return; }
+    const take = (mm = m) => (bauen ? buildDrop(d.from.scaleId, d.from.side, d.kind, -d.from.sign * mm)
+      : coupled ? bothSides(d.from.scaleId, d.kind, -d.from.sign * mm)
+        : oneSide(d.from.scaleId, d.from.side, d.kind, -d.from.sign * mm));
+    /* Tippen nimmt immer genau ein Teil – auch aus einem Zehnerbündel. Nur
+       Ziehen bewegt das ganze Bündel. Sonst kämen x + 9 = 21 nicht zum Ziel. */
+    if (!d.moved && fromPan) { take(1); return; }
     if (!d.moved && !fromPan) { trayActivate(d.kind, d.sign * m); return; }
     if (!target) { setMsg({ t: tr("Leg die Teile auf eine Waagschale oder zurück in die Kiste.", "Put the pieces on a pan or back into the box."), ok: false }); return; }
     if (target === "tray") { if (fromPan) take(); return; }
