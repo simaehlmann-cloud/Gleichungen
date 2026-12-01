@@ -5,6 +5,7 @@ import { P } from "../lib/fraction.js";
 import { LEVELS } from "../lib/tasks.js";
 import { Waage } from "./Waage.jsx";
 import pkg from "../../package.json";
+import { tr, sprache } from "../lib/i18n.js";
 
 /* Startseite: zwei farbige Blöcke als Einstieg (Gleichungen, Gleichungssysteme),
    darunter klein die Nebenwege. Alles Weitere – Niveaustufe, Beispiel, eigene
@@ -36,10 +37,10 @@ function Sinnbild({ lgs }) {
 function Startseite({ ctx, stil, voll, kaufbar, level, weiter, onWeiter, onGleichungen, onLgs, onLernpfade, onPanel, panel }) {
   const stufe = LEVELS.find((l) => l.id === (level === 5 ? 1 : level)) || LEVELS[0];
   const fuss = [
-    ["einstellungen", "Einstellungen"],
-    ...(kaufbar ? [["vollversion", voll ? "Vollversion ✓" : "Vollversion"]] : []),
-    ["ueber", "Über die App"],
-    ["rechtliches", "Datenschutz & Impressum"],
+    ["einstellungen", tr("Einstellungen", "Settings")],
+    ...(kaufbar ? [["vollversion", tr("Vollversion", "Full version") + (voll ? " ✓" : "")]] : []),
+    ["ueber", tr("Über die App", "About")],
+    ["rechtliches", tr("Datenschutz & Impressum", "Privacy & legal notice")],
   ];
   return (
     <div className="startseite">
@@ -47,7 +48,7 @@ function Startseite({ ctx, stil, voll, kaufbar, level, weiter, onWeiter, onGleic
         <div style={{ minWidth: 0, flex: "1 1 260px" }}>
           <div style={{ fontFamily: MONO, fontSize: 11, letterSpacing: ".18em", textTransform: "uppercase", color: C.brassDark }}>Waagemodell</div>
           <h1 style={{ fontFamily: SERIF, fontSize: "clamp(28px, 6vw, 40px)", margin: "4px 0 0", fontWeight: 700, lineHeight: 1.1, textWrap: "balance", color: C.ink }}>
-            Gleichungen im Gleichgewicht
+            {tr("Gleichungen im Gleichgewicht", "Equations in balance")}
           </h1>
         </div>
         <div aria-hidden="true" className="start-waage">
@@ -58,45 +59,45 @@ function Startseite({ ctx, stil, voll, kaufbar, level, weiter, onWeiter, onGleic
 
       {weiter && (
         <button className="start-weiter" onClick={onWeiter}>
-          Weiterarbeiten <ArrowRight {...ICON} />
+          {tr("Weiterarbeiten", "Continue")} <ArrowRight {...ICON} />
         </button>
       )}
 
       <div className="start-bloecke">
         <button id="t-gl" className="start-block start-block--gl" onClick={onGleichungen}
-          aria-label={`Gleichungen – neue Aufgabe, ${stufe.name}`}>
-          <span className="start-block__titel">Gleichungen</span>
-          <span className="start-block__unter">Eine Waage, eine Unbekannte</span>
+          aria-label={tr(`Gleichungen – neue Aufgabe, ${stufe.name}`, `Equations – new task, ${stufe.name}`)}>
+          <span className="start-block__titel">{tr("Gleichungen", "Equations")}</span>
+          <span className="start-block__unter">{tr("Eine Waage, eine Unbekannte", "One scale, one unknown")}</span>
           <span className="start-block__fuss">
             <Sinnbild />
-            <span className="start-block__los">Los <ArrowRight {...ICON} /></span>
+            <span className="start-block__los">{tr("Los", "Go")} <ArrowRight {...ICON} /></span>
           </span>
         </button>
 
         <button id="t-lgs" className="start-block start-block--lgs" onClick={onLgs}
-          aria-label={`Lineare Gleichungssysteme – neue Aufgabe${voll ? "" : " (Vollversion)"}`}>
-          <span className="start-block__titel">Lineare Gleichungssysteme</span>
-          <span className="start-block__unter">Zwei Waagen, zwei Unbekannte</span>
+          aria-label={tr(`Lineare Gleichungssysteme – neue Aufgabe${voll ? "" : " (Vollversion)"}`, `Systems of linear equations – new task${voll ? "" : " (full version)"}`)}>
+          <span className="start-block__titel">{tr("Lineare Gleichungssysteme", "Systems of linear equations")}</span>
+          <span className="start-block__unter">{tr("Zwei Waagen, zwei Unbekannte", "Two scales, two unknowns")}</span>
           <span className="start-block__fuss">
             <Sinnbild lgs />
             <span className="start-block__los">
-              {voll ? <>Los <ArrowRight {...ICON} /></> : <><Lock size={13} style={{ flexShrink: 0 }} /> Vollversion</>}
+              {voll ? <>{tr("Los", "Go")} <ArrowRight {...ICON} /></> : <><Lock size={13} style={{ flexShrink: 0 }} /> {tr("Vollversion", "Full version")}</>}
             </span>
           </span>
         </button>
 
         <button id="t-lp" className="start-block start-block--lp" onClick={onLernpfade}
-          aria-label="Lernpfade – Schritt für Schritt selbstständig lernen">
-          <span className="start-block__titel">Lernpfade</span>
-          <span className="start-block__unter">Schritt für Schritt allein lernen – wie im Mathebuch</span>
+          aria-label={tr("Lernpfade – Schritt für Schritt selbstständig lernen", "Learning paths – learn on your own, step by step")}>
+          <span className="start-block__titel">{tr("Lernpfade", "Learning paths")}</span>
+          <span className="start-block__unter">{tr("Schritt für Schritt allein lernen – wie im Mathebuch", "Learn on your own, step by step – like in a textbook")}</span>
           <span className="start-block__fuss">
             <Route size={40} strokeWidth={1.6} aria-hidden="true" style={{ flexShrink: 0 }} />
-            <span className="start-block__los">Los <ArrowRight {...ICON} /></span>
+            <span className="start-block__los">{tr("Los", "Go")} <ArrowRight {...ICON} /></span>
           </span>
         </button>
       </div>
 
-      <nav aria-label="Weitere" className="start-fuss">
+      <nav aria-label={tr("Weitere", "More")} className="start-fuss">
         {fuss.map(([k, name]) => (
           <button key={k} className={"start-fuss__link" + (panel === k ? " ist-offen" : "")} aria-expanded={panel === k} onClick={() => onPanel(k)}>{name}</button>
         ))}
@@ -117,6 +118,7 @@ const zuKnopf = {
 };
 
 function Ueber({ onZu }) {
+  if (sprache() === "en") return <UeberEn onZu={onZu} />;
   return (
     <article style={rahmen} aria-labelledby="ueber-titel">
       <div style={augenbraue}>Über die App</div>
@@ -183,6 +185,7 @@ function Ueber({ onZu }) {
         <li><strong>Kalkül:</strong> Rechnen ohne die Grenzen des Waagemodells, etwa wenn eine Teilung nicht aufgeht.</li>
         <li><strong>Automatisch beidseitig:</strong> Ein Tippen nimmt ein Teil auf beiden Seiten zugleich weg – für schnelles Arbeiten, wenn das Prinzip verstanden ist.</li>
         <li><strong>Waagenstil:</strong> Comic, klassisch oder realistisch.</li>
+        <li><strong>Sprache:</strong> Deutsch oder Englisch.</li>
       </ul>
 
       <h3 style={h3}>Für Lehrkräfte</h3>
@@ -211,7 +214,107 @@ function Ueber({ onZu }) {
       <p style={{ ...absatz, fontSize: 13, color: C.ink2, marginTop: 6 }}>
         Version {pkg.version} · Entwickelt von Simon Mählmann · Wisdompeak Apps · <a href="mailto:smaehlmann.appdev@gmail.com" style={{ color: C.xDark }}>smaehlmann.appdev@gmail.com</a>
       </p>
-      <div><button style={zuKnopf} onClick={onZu}><X {...ICON} /> schließen</button></div>
+      <div><button style={zuKnopf} onClick={onZu}><X {...ICON} /> {tr("schließen", "close")}</button></div>
+    </article>
+  );
+}
+
+function UeberEn({ onZu }) {
+  return (
+    <article style={rahmen} aria-labelledby="ueber-titel">
+      <div style={augenbraue}>About</div>
+      <h2 id="ueber-titel" style={{ fontFamily: SERIF, fontSize: 24, margin: 0, color: C.ink }}>Waagemodell – Equations in Balance</h2>
+      <p style={absatz}>
+        This app is a tool for middle school math. Equations and systems of linear equations are solved on a balance scale:
+        whatever you do with your hands on the scale appears at the same time as an equivalence transformation in mathematical
+        notation. That makes it visible <em>why</em> a step is allowed – not just <em>that</em> it works.
+      </p>
+
+      <h3 style={h3}>The idea</h3>
+      <p style={absatz}>
+        An equation is a scale in balance: there is the same amount on the left and on the right. Every x-block weighs the same,
+        but you don't know how much – that is the unknown. Balls stand for known numbers. The goal is to rearrange the scale so
+        that a single block is on its own on one side while the scale stays balanced. Then you can read off how heavy it is on
+        the other side.
+      </p>
+
+      <h3 style={h3}>How to work with the scale</h3>
+      <ul style={liste}>
+        <li><strong>Add and remove pieces:</strong> drag balls and blocks from the box below the scale onto a pan. Tap a piece on the pan to take it off again.</li>
+        <li><strong>Change only one side:</strong> the scale tips. The equation becomes an inequality (&lt; or &gt;) – the app shows this on the scale and in the notation.</li>
+        <li><strong>Change both sides in the same way:</strong> the balance is back. Only now is it an equivalence transformation, and it is written down with an operation, such as “| − 2”.</li>
+        <li><strong>Operations bar:</strong> “− ball” or “− x-block” takes something away from both sides at once. “Split into … piles” splits both pans into equally heavy piles – that's division.</li>
+        <li><strong>Check your solution:</strong> under “Try it out”, the slider sets how heavy a block is. The scale shows immediately whether the value fits. The check puts the solution back into the original equation.</li>
+        <li><strong>Undo and redo:</strong> every step can be taken back and repeated.</li>
+      </ul>
+
+      <h3 style={h3}>Equations</h3>
+      <p style={absatz}>Random tasks come in four levels that build on each other:</p>
+      <ul style={liste}>
+        {LEVELS.filter((l) => l.id !== 5).map((l) => <li key={l.id}><strong>{l.name.replace(/^Level (\d) · /, "Level $1: ")}</strong> – {l.hint}</li>)}
+      </ul>
+      <p style={absatz}>
+        Under “Task” on the workspace you can change the level, pick an example, type in your own equation (e.g. “2(x + 3) = 4x − 2”)
+        or fill an empty scale piece by piece yourself.
+      </p>
+
+      <h3 style={h3}>Systems of linear equations</h3>
+      <p style={absatz}>
+        Two scales with two unknowns, x-blocks and y-blocks. The three solving methods become concrete on the scales:
+      </p>
+      <ul style={liste}>
+        <li><strong>Substitution method:</strong> if a block is on its own on one scale, you may replace it on the other scale with whatever weighs the same.</li>
+        <li><strong>Equating method:</strong> if the same block is on its own on both scales, the two other sides weigh the same.</li>
+        <li><strong>Elimination method:</strong> the contents of both scales are combined. Because the left and right each get the same, the balance is kept.</li>
+      </ul>
+
+      <h3 style={h3}>Learning paths</h3>
+      <p style={absatz}>
+        Two learning paths lead step by step through the topics, following the progression of the German textbook series Parallelo:
+        from solving by trial and error, through the scale and equivalence transformations, to brackets, special cases and word
+        problems – and for systems of equations from pairs of solutions through the equating, substitution and elimination
+        methods to word problems. Every station starts with a key idea and an example; after three correctly solved tasks, the
+        next one opens. Tips help you along, and the solution is only shown after your own attempt – but then the task doesn't
+        count. Each path ends with a final test. Progress is kept on this device only.
+      </p>
+
+      <h3 style={h3}>Extras in Settings</h3>
+      <ul style={liste}>
+        <li><strong>Working on the right:</strong> shows all previous equivalence transformations next to the scale.</li>
+        <li><strong>Anti-balls:</strong> red anti-balls stand for negative numbers. A ball and an anti-ball cancel each other out.</li>
+        <li><strong>Symbolic mode:</strong> calculating without the limits of the scale model, for example when a division doesn't work out evenly.</li>
+        <li><strong>Both sides automatically:</strong> one tap takes a piece away on both sides at once – for working quickly once the idea is understood.</li>
+        <li><strong>Scale style:</strong> comic, classic or realistic.</li>
+        <li><strong>Language:</strong> German or English.</li>
+      </ul>
+
+      <h3 style={h3}>For teachers</h3>
+      <p style={absatz}>
+        The first station of every learning path is free. The full version unlocks all further stations and adds what you need
+        in class on your own device: a presentation mode for projectors and interactive whiteboards, two scales for systems of
+        equations, printable worksheets (with and without solutions), an overview of a session's stumbling blocks, the market
+        stall and matchstick contexts, and the realistic lab balance. With “Link” you can share a task exactly as it appears on
+        the screen.
+      </p>
+
+      <h3 style={h3}>Teaching background</h3>
+      <p style={absatz}>
+        The app connects the enactive, iconic and symbolic levels of representation. By default, hints are phrased as questions
+        that make students think; direct hints can be switched on. The balance model has limits – for example with negative
+        numbers or divisions that don't work out evenly. The app names these limits explicitly and, with anti-balls and symbolic
+        mode, offers a deliberate transition to formal calculation.
+      </p>
+
+      <h3 style={h3}>Privacy</h3>
+      <p style={absatz}>
+        The app needs no account, works completely offline and collects no data. Settings stay on this device only. Details are
+        under “Privacy & legal notice”.
+      </p>
+
+      <p style={{ ...absatz, fontSize: 13, color: C.ink2, marginTop: 6 }}>
+        Version {pkg.version} · Developed by Simon Mählmann · Wisdompeak Apps · <a href="mailto:smaehlmann.appdev@gmail.com" style={{ color: C.xDark }}>smaehlmann.appdev@gmail.com</a>
+      </p>
+      <div><button style={zuKnopf} onClick={onZu}><X {...ICON} /> close</button></div>
     </article>
   );
 }
@@ -221,20 +324,21 @@ function Ueber({ onZu }) {
    Hier werden sie eingebettet, damit eine laufende Aufgabe erhalten bleibt. */
 function Rechtliches({ onZu }) {
   const [seite, setSeite] = useState("datenschutz");
+  const en = sprache() === "en";
   const reiter = (k, name) => (
     <button key={k} role="tab" aria-selected={seite === k} onClick={() => setSeite(k)}
       style={{ ...zuKnopf, background: seite === k ? C.ink : "#fff", color: seite === k ? C.paper : C.ink, borderColor: seite === k ? C.ink : C.ink2 }}>{name}</button>
   );
   return (
-    <section style={rahmen} aria-label="Datenschutz und Impressum">
-      <div style={augenbraue}>Datenschutz & Impressum</div>
+    <section style={rahmen} aria-label={tr("Datenschutz und Impressum", "Privacy and legal notice")}>
+      <div style={augenbraue}>{tr("Datenschutz & Impressum", "Privacy & legal notice")}</div>
       <div role="tablist" className="flex flex-wrap gap-2">
-        {reiter("datenschutz", "Datenschutzerklärung")}
-        {reiter("impressum", "Impressum")}
+        {reiter("datenschutz", tr("Datenschutzerklärung", "Privacy policy"))}
+        {reiter("impressum", tr("Impressum", "Legal notice"))}
       </div>
-      <iframe key={seite} title={seite === "impressum" ? "Impressum" : "Datenschutzerklärung"} src={`./${seite}.html`}
+      <iframe key={seite + (en ? "-en" : "")} title={seite === "impressum" ? tr("Impressum", "Legal notice") : tr("Datenschutzerklärung", "Privacy policy")} src={`./${seite}${en ? "-en" : ""}.html`}
         style={{ width: "100%", height: "min(70vh, 720px)", border: `1px solid ${C.grid}`, borderRadius: 10, background: "#fff" }} />
-      <div><button style={zuKnopf} onClick={onZu}><X {...ICON} /> schließen</button></div>
+      <div><button style={zuKnopf} onClick={onZu}><X {...ICON} /> {tr("schließen", "close")}</button></div>
     </section>
   );
 }

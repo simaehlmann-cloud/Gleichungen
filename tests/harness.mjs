@@ -5,7 +5,7 @@ import { JSDOM } from "jsdom";
 /* Die Funktionssuiten prüfen mit eingeblendetem Rechenweg und klassischer Waage.
    Die tatsächlichen Voreinstellungen (Rechenweg aus, Comic-Waage, Startseite)
    prüft startseite.test.jsx mit { frisch: true }. */
-export function makeDom(search = "", { frisch = false } = {}) {
+export function makeDom(search = "", { frisch = false, sprache = "de" } = {}) {
   const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
     pretendToBeVisual: true,
     url: "http://localhost/" + search,
@@ -27,6 +27,9 @@ export function makeDom(search = "", { frisch = false } = {}) {
     dom.window.PointerEvent = PointerEventErsatz;
     setze("PointerEvent", PointerEventErsatz);
   }
+  /* Die Suiten prüfen die deutschen Texte; jsdom meldet sonst "en-US".
+     Die englische Oberfläche prüft sprache.test.jsx. */
+  if (sprache) dom.window.localStorage.setItem("waagemodell-sprache", sprache);
   if (!frisch) {
     dom.window.localStorage.setItem("waagemodell-rechts", "1");
     dom.window.localStorage.setItem("waagemodell-stil", "klassisch");

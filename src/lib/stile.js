@@ -6,9 +6,11 @@
    - hang    Abstand Balkenende → Schalenrand (0 = Schale sitzt auf dem Balken)
    - hoehe   Gesamthöhe der Box
    - feder   [Steifigkeit, Dämpfung] des Ausschwingens */
+import { tr } from "./i18n.js";
+
 const STILE = {
   klassisch: {
-    name: "Klassisch", pivotY: 232, hang: -7, arm: 132, hoehe: 318,
+    get name() { return tr("Klassisch", "Classic"); }, pivotY: 232, hang: -7, arm: 132, hoehe: 318,
     feder: [150, 16],
     text: "#22312B", text2: "#5A6B62", ok: "#3E7A56", neg: "#B0453A", akzent: "#7A5B22",
   },
@@ -19,7 +21,7 @@ const STILE = {
     schrift: '"Chalkboard SE", "Comic Sans MS", "Marker Felt", system-ui, sans-serif',
   },
   real: {
-    name: "Realistisch", pivotY: 58, hang: 148, arm: 116, hoehe: 352,
+    get name() { return tr("Realistisch", "Realistic"); }, pivotY: 58, hang: 148, arm: 116, hoehe: 352,
     feder: [36, 2.8],
     text: "#EDEFE8", text2: "#C8CDD2", ok: "#B9E0C4", neg: "#F0A091", akzent: "#E9CF8A",
   },

@@ -1,12 +1,12 @@
 import React from "react";
 import { C, MONO, SERIF } from "../lib/tokens.js";
-import { CONTEXTS } from "../lib/texts.js";
+import { tr } from "../lib/i18n.js";
 import { fVal, fAbs, fStr, isInt } from "../lib/fraction.js";
 
 /* ================= Spielsteine ================= */
-/* Der Kontext wird über seinen Namen erkannt, weil die App ihn um den
-   gewählten Stil ergänzt (ctx = { ...CONTEXTS[k], stil }). */
-const ist = (ctx, k) => ctx && ctx.name === CONTEXTS[k].name;
+/* Der Kontext wird über seinen Schlüssel erkannt (ctx = { ...CONTEXTS[k], stil });
+   der Name hängt von der Sprache ab. */
+const ist = (ctx, k) => !!ctx && ctx.key === k;
 
 function lookKlassisch(kind, neg, ctx) {
   if (neg) return { shape: "round", bg: `radial-gradient(circle at 32% 28%, #d98a80, ${C.neg} 62%, ${C.negDark})`, border: C.negDark, fg: "#fff", label: kind === "k" ? "−1" : "−" + ctx.sym[kind] };
@@ -70,7 +70,7 @@ function Piece({ kind, neg, ctx, z = 1, label, onPointerDown, onActivate, onHove
       onKeyDown={onActivate ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onActivate(); } } : undefined}
       onPointerEnter={onHover ? () => onHover(kind) : undefined}
       onPointerLeave={onHover ? () => onHover(null) : undefined}
-      title={title} aria-label={title || (neg ? "Minus-" : "") + (kind === "k" ? ctx.unit : kind === "x" ? ctx.xName : ctx.yName)}
+      title={title} aria-label={title || (neg ? tr("Minus-", "minus ") : "") + (kind === "k" ? ctx.unit : kind === "x" ? ctx.xName : ctx.yName)}
       style={{
         width: w, height: h, padding: 0, touchAction: "none", userSelect: "none",
         display: "flex", alignItems: "center", justifyContent: "center",
@@ -92,7 +92,7 @@ function Bundle({ kind, neg, ctx, z = 1, onPointerDown, onActivate, title }) {
   const w = (kind === "k" ? 26 : 30) * z;
   return (
     <button data-piece={kind} data-neg={neg ? "1" : "0"} data-bundle="10" onPointerDown={onPointerDown} title={title}
-      aria-label={`Zehnerbündel ${kind === "k" ? ctx.unit : kind === "x" ? ctx.xName : ctx.yName}`}
+      aria-label={tr(`Zehnerbündel ${kind === "k" ? ctx.unit : kind === "x" ? ctx.xName : ctx.yName}`, `bundle of ten: ${kind === "k" ? ctx.unit : kind === "x" ? ctx.xName : ctx.yName}`)}
       onKeyDown={onActivate ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onActivate(); } } : undefined}
       style={{
         position: "relative", width: w + 8 * z, height: (kind === "k" ? 26 : 30) * z + 6 * z,
@@ -127,7 +127,7 @@ function pieces(count, kind, ctx, z, onDown, opts = {}) {
     const downB = onDown ? (e) => onDown(e, neg ? -1 : 1, 10) : undefined;
     for (let b = 0; b < bundles; b++) {
       out.push(<Bundle key={kind + "b" + b} kind={kind} neg={neg} ctx={ctx} z={z} onPointerDown={downB} onActivate={act10}
-        title={`Zehnerbündel – nimmt 10 auf einmal weg`} />);
+        title={tr("Zehnerbündel – nimmt 10 auf einmal weg", "Bundle of ten – takes 10 away at once")} />);
     }
     for (let i = 0; i < rest; i++) {
       out.push(<Piece key={kind + "r" + i} kind={kind} neg={neg} ctx={ctx} z={z} onPointerDown={down} onActivate={act1}

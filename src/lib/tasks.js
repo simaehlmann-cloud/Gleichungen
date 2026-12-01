@@ -1,4 +1,5 @@
 import { P } from "./fraction.js";
+import { zweisprachig } from "./i18n.js";
 
 const A1 = [
   { name: "3x + 2 = x + 8", L: P(3, 0, 2), R: P(1, 0, 8) },
@@ -13,12 +14,17 @@ const A2 = [
   { name: "2x + y = 12  /  x + 3y = 16", A: { L: P(2, 1, 0), R: P(0, 0, 12) }, B: { L: P(1, 3, 0), R: P(0, 0, 16) } },
 ];
 const LEVELS = [
-  { id: 1, name: "Stufe 1 · wegnehmen", hint: "Kugeln wegnehmen, dann Blöcke aufteilen." },
-  { id: 2, name: "Stufe 2 · Blöcke auf beiden Seiten", hint: "Erst Blöcke abgleichen, dann Kugeln." },
-  { id: 3, name: "Stufe 3 · geht nicht glatt auf", hint: "Am Ende bleibt ein Bruchteil – teile die Kugeln in gleiche Haufen." },
-  { id: 4, name: "Stufe 4 · Antikugeln", hint: "Hier reichen die Kugeln nicht: rote Antikugeln übernehmen." },
-  { id: 5, name: "Stufe 5 · zwei Waagen", hint: "Einsetzen, gleichsetzen oder zusammenschütten." },
-];
+  { id: 1, de: { name: "Stufe 1 · wegnehmen", hint: "Kugeln wegnehmen, dann Blöcke aufteilen." },
+    en: { name: "Level 1 · take away", hint: "Take balls away, then split the blocks." } },
+  { id: 2, de: { name: "Stufe 2 · Blöcke auf beiden Seiten", hint: "Erst Blöcke abgleichen, dann Kugeln." },
+    en: { name: "Level 2 · blocks on both sides", hint: "Even out the blocks first, then the balls." } },
+  { id: 3, de: { name: "Stufe 3 · geht nicht glatt auf", hint: "Am Ende bleibt ein Bruchteil – teile die Kugeln in gleiche Haufen." },
+    en: { name: "Level 3 · doesn't divide evenly", hint: "A fraction is left at the end – split the balls into equal piles." } },
+  { id: 4, de: { name: "Stufe 4 · Antikugeln", hint: "Hier reichen die Kugeln nicht: rote Antikugeln übernehmen." },
+    en: { name: "Level 4 · anti-balls", hint: "There aren't enough balls here: red anti-balls take over." } },
+  { id: 5, de: { name: "Stufe 5 · zwei Waagen", hint: "Einsetzen, gleichsetzen oder zusammenschütten." },
+    en: { name: "Level 5 · two scales", hint: "Substitute, equate or combine." } },
+].map(zweisprachig);
 const ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 function genTask(level) {
   if (level === 5) {

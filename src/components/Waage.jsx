@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { C, MONO, SERIF } from "../lib/tokens.js";
+import { tr } from "../lib/i18n.js";
 import { stilOf } from "../lib/stile.js";
 import { F, KIND, panScale, panVal, panEmpty, termStr, eqOf } from "../lib/fraction.js";
 import { Piece, pieces } from "./Piece.jsx";
@@ -215,7 +216,7 @@ function Waage({ scale, xv, yv, z, ctx, stil = "comic", ohneLabel = false, activ
           transition: "background .2s ease",
         }}>
           {staged ? renderGroups(p)
-            : panEmpty(p) && !trayGhost ? <span style={{ fontFamily: schrift, fontSize: 12 * z, color: S.text2 }}>leer</span>
+            : panEmpty(p) && !trayGhost ? <span style={{ fontFamily: schrift, fontSize: 12 * z, color: S.text2 }}>{tr("leer", "empty")}</span>
               : KIND.flatMap((k) => pieces(p[k], k, ctx, z, (e, sign, menge) => onPieceDown(e, k, { scaleId: scale.id, side, sign, menge }), {
                 dimLast: fromHere && drag.kind === k,
                 markLast: partnerHere && drag.kind === k,
@@ -233,11 +234,11 @@ function Waage({ scale, xv, yv, z, ctx, stil = "comic", ohneLabel = false, activ
 
   /* Relationszeichen beim Lösungswert: nach einem einseitigen Zug steht da eine Ungleichung. */
   const rel = staged || balanced ? "=" : diff > 0 ? ">" : "<";
-  const status = staged ? (stage.type === "div" ? `in ${stage.n} gleiche Haufen geteilt` : `${stage.n}-mal nebeneinander`)
-    : broken && balanced ? "waagerecht – aber keine Äquivalenzumformung"
-      : broken ? (diff > 0 ? "links schwerer: Ungleichung" : "rechts schwerer: Ungleichung")
+  const status = staged ? (stage.type === "div" ? tr(`in ${stage.n} gleiche Haufen geteilt`, `split into ${stage.n} equal piles`) : tr(`${stage.n}-mal nebeneinander`, `${stage.n} times side by side`))
+    : broken && balanced ? tr("waagerecht – aber keine Äquivalenzumformung", "level – but not an equivalence transformation")
+      : broken ? (diff > 0 ? tr("links schwerer: Ungleichung", "left heavier: inequality") : tr("rechts schwerer: Ungleichung", "right heavier: inequality"))
         : hint ? hint
-          : balanced ? "im Gleichgewicht" : diff > 0 ? "links schwerer" : "rechts schwerer";
+          : balanced ? tr("im Gleichgewicht", "balanced") : diff > 0 ? tr("links schwerer", "left heavier") : tr("rechts schwerer", "right heavier");
   const textY = haengt ? S.hoehe - 64 : py + 52;
 
   return (
@@ -262,8 +263,8 @@ function Waage({ scale, xv, yv, z, ctx, stil = "comic", ohneLabel = false, activ
       }} data-relation={rel}>{termStr(scale.L, ctx.sym)} {rel === "=" ? "=" : <span style={{ color: S.neg }}>{rel}</span>} {termStr(scale.R, ctx.sym)}</div>
       <div style={{ position: "absolute", left: 12 * z, top: 8 * z, fontFamily: SERIF, fontSize: 20 * z, fontWeight: 700, color: S.akzent }}>
         {scale.label && !ohneLabel ? `(${scale.label})` : ""}
-        {phase === "bauen" && <span style={{ fontFamily: MONO, fontSize: 11 * z, color: S.text2, paddingLeft: 6 }}>Aufbau</span>}
-        {kalkuel && <span style={{ fontFamily: MONO, fontSize: 11 * z, color: S.neg, paddingLeft: 6 }} title="Die Grenzen des Waagemodells sind aufgehoben">Kalkül</span>}
+        {phase === "bauen" && <span style={{ fontFamily: MONO, fontSize: 11 * z, color: S.text2, paddingLeft: 6 }}>{tr("Aufbau", "Build")}</span>}
+        {kalkuel && <span style={{ fontFamily: MONO, fontSize: 11 * z, color: S.neg, paddingLeft: 6 }} title={tr("Die Grenzen des Waagemodells sind aufgehoben", "The limits of the scale model are lifted")}>{tr("Kalkül", "Symbolic")}</span>}
       </div>
     </div>
   );

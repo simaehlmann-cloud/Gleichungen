@@ -23,9 +23,18 @@ import { Startseite, Ueber, Rechtliches } from "./components/Startseite.jsx";
 import { LernpfadUebersicht, LernpfadLeiste } from "./components/Lernpfad.jsx";
 import { STATIONEN, bewerte, pruefeVorstufe, loesungsText } from "./lib/lernpfade.js";
 import * as Fortschritt from "./lib/fortschritt.js";
+import { tr, useSprache, locale } from "./lib/i18n.js";
+
+/* Kurznamen der Stolperstellen für die Lehrkraft-Übersicht (deutsch: wie bisher der Schlüssel) */
+const STOLPER_EN = {
+  eingabe: "input", einsetzen: "substitute", gleichsetzen: "equate", hinueber: "moved across", "leer-seite": "empty pan",
+  "loesung-falsch": "wrong solution", "teilt-nicht": "doesn't divide", umtragen: "between scales", "zu-viel": "too many", lernpfad: "learning path",
+};
+const stolperName = (k) => tr(k, STOLPER_EN[k] || k);
 
 /* ================= App ================= */
 export default function WaagemodellApp() {
+  const [lang, setLang] = useSprache();
   const [mode, setMode] = useState("einzeln");
   const [scales, setScales] = useState(() => [mkScale("I", P(), P())]);
   const [task, setTask] = useState([]);
@@ -63,7 +72,7 @@ export default function WaagemodellApp() {
   const [zeigeLoesung, setZeigeLoesung] = useState(false);
   const [sheet, setSheet] = useState(null);
   const [share, setShare] = useState(null);
-  const [msg, setMsg] = useState({ t: "Zieh Teile aus der Kiste auf die Schalen – jede Seite für sich. Die Gleichung entsteht mit.", ok: true });
+  const [msg, setMsg] = useState(() => ({ t: tr("Zieh Teile aus der Kiste auf die Schalen – jede Seite für sich. Die Gleichung entsteht mit.", "Drag pieces from the box onto the pans – one side at a time. The equation builds up as you go."), ok: true }));
   const [probing, setProbing] = useState(false);
   const [probieren, setProbieren] = useState(false);
   /* Startseite oder Arbeitsfläche. Mit Aufgabe oder Stand im Link geht es direkt
@@ -105,7 +114,7 @@ export default function WaagemodellApp() {
 
   /* Wurde der Kauf erstattet, fällt die realistische Waage auf Comic zurück. */
   const stilJetzt = !V.voll && stil === "real" ? "comic" : stil;
-  const ctx = useMemo(() => ({ ...CONTEXTS[ctxKey], stil: stilJetzt }), [ctxKey, stilJetzt]);
+  const ctx = useMemo(() => ({ ...CONTEXTS[ctxKey], stil: stilJetzt }), [ctxKey, stilJetzt, lang]);
   const stilHoehe = stilOf(stilJetzt).hoehe;
   const active = scales.find((s) => s.id === activeId) || scales[0];
   const partner = scales.find((s) => s.id === partnerId && s.id !== active.id) || scales.find((s) => s.id !== active.id) || null;
@@ -129,13 +138,21 @@ export default function WaagemodellApp() {
   const alleinstehend = presenting && ansicht !== "beides";
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const z = useMemo(() => {
-    if (!presenting) return clamp((vp.w - 40) / 410, 0.62, 1);
+    if (!presenting) {
+      if (vp.w < 900) return clamp((vp.w - 40) / 410, 0.62, 1);
+      /* Tablet und Desktop: Die Waage wächst mit – begrenzt durch die linke Spalte
+         (neben dem Rechenweg teilen sich beide Spalten den Rest) und die Bildschirmhöhe. */
+      const breite = Math.min(vp.w - 32, 1120);
+      const spalte = zeigeProt ? 460 + Math.max(0, breite - 16 - 460 - 320) / 2 : breite;
+      const proWaage = twoUp && spalte >= 820 ? spalte / 2 - 8 : spalte;
+      return clamp(Math.min((proWaage - 10) / 410, (vp.h - 330) / (stilHoehe + 7)), 1, 1.6);
+    }
     const cols = twoUp && landscape ? 2 : 1;
     const anteil = ansicht === "waage" ? 1 : 0.58;
     const paneW = (landscape ? vp.w * anteil : vp.w) - 60;
     const paneH = (landscape ? vp.h - (bare ? 90 : 170) : vp.h * (twoUp ? 0.30 : 0.52) + (bare ? 60 : 0)) - 20;
     return clamp(Math.min(paneW / (cols * 410), paneH / (stilHoehe + 7)), 0.6, 2.6);
-  }, [presenting, vp, landscape, twoUp, bare, ansicht, stilHoehe]);
+  }, [presenting, vp, landscape, twoUp, bare, ansicht, stilHoehe, zeigeProt]);
   /* Eigener Faktor für die Schriftgröße im Protokoll */
   const zP = useMemo(() => {
     if (!presenting) return 1;
@@ -155,7 +172,7 @@ export default function WaagemodellApp() {
   const warn = (kind, a, aktion) => {
     const t = MELDUNGEN[kind] ? meldung(kind, a) : String(a || "");
     setMsg({ t, ok: false, aktion });
-    setLog((l) => [...l, { kind, t, when: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }), eq: eqOf(active.L, active.R, ctx.sym) }]);
+    setLog((l) => [...l, { kind, t, when: new Date().toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }), eq: eqOf(active.L, active.R, ctx.sym) }]);
   };
 
   /* ---- Lösung & Probe ---- */
@@ -163,20 +180,20 @@ export default function WaagemodellApp() {
     const base = task && task.length ? task : [{ L: scales[0].L, R: scales[0].R }];
     if (base.length === 1) {
       const b0 = base[0];
-      if (!fZero(b0.L.y) || !fZero(b0.R.y)) return { text: "zwei Variablen – Lösungspaare probieren" };
+      if (!fZero(b0.L.y) || !fZero(b0.R.y)) return { text: tr("zwei Variablen – Lösungspaare probieren", "two variables – try pairs of solutions") };
       const a = fSub(b0.L.x, b0.R.x), b = fSub(b0.R.k, b0.L.k);
-      if (fZero(a)) return { text: fZero(b) ? "alle Zahlen sind Lösung" : "keine Lösung" };
+      if (fZero(a)) return { text: fZero(b) ? tr("alle Zahlen sind Lösung", "every number is a solution") : tr("keine Lösung", "no solution") };
       const x = fDiv(b, a); return { x, text: `${ctx.sym.x} = ${fStr(x)}` };
     }
     const [A, B] = base;
     const a1 = fSub(A.L.x, A.R.x), b1 = fSub(A.L.y, A.R.y), c1 = fSub(A.R.k, A.L.k);
     const a2 = fSub(B.L.x, B.R.x), b2 = fSub(B.L.y, B.R.y), c2 = fSub(B.R.k, B.L.k);
     const det = fSub(fMul(a1, b2), fMul(a2, b1));
-    if (fZero(det)) return { text: "keine eindeutige Lösung" };
+    if (fZero(det)) return { text: tr("keine eindeutige Lösung", "no unique solution") };
     const x = fDiv(fSub(fMul(c1, b2), fMul(c2, b1)), det);
     const y = fDiv(fSub(fMul(a1, c2), fMul(a2, c1)), det);
     return { x, y, text: `${ctx.sym.x} = ${fStr(x)},  ${ctx.sym.y} = ${fStr(y)}` };
-  }, [scales, task, ctx]);
+  }, [scales, task, ctx, lang]);
 
   const probe = useMemo(() => {
     if (!loesung.x || !task) return null;
@@ -193,11 +210,11 @@ export default function WaagemodellApp() {
     if (probing) return { x: xv, y: yv, ok: true, hint: null };
     if (solNums) return { ...solNums, ok: true, hint: null };
     const lv = levelValues(s.L, s.R, xv, yv);
-    if (!lv.ok) return { ...lv, hint: "so kommt sie nie ins Gleichgewicht" };
+    if (!lv.ok) return { ...lv, hint: tr("so kommt sie nie ins Gleichgewicht", "it will never balance like this") };
     const nice = (f, v) => (f ? fStr(f) : Math.round(v * 100) / 100);
     let hint = null;
-    if (!fZero(fSub(s.L.x, s.R.x)) && fZero(fSub(s.L.y, s.R.y))) hint = `im Gleichgewicht, wenn ${ctx.sym.x} = ${nice(lv.xF, lv.x)}`;
-    else if (fZero(fSub(s.L.x, s.R.x)) && !fZero(fSub(s.L.y, s.R.y))) hint = `im Gleichgewicht, wenn ${ctx.sym.y} = ${nice(lv.yF, lv.y)}`;
+    if (!fZero(fSub(s.L.x, s.R.x)) && fZero(fSub(s.L.y, s.R.y))) hint = tr(`im Gleichgewicht, wenn ${ctx.sym.x} = ${nice(lv.xF, lv.x)}`, `balanced if ${ctx.sym.x} = ${nice(lv.xF, lv.x)}`);
+    else if (fZero(fSub(s.L.x, s.R.x)) && !fZero(fSub(s.L.y, s.R.y))) hint = tr(`im Gleichgewicht, wenn ${ctx.sym.y} = ${nice(lv.yF, lv.y)}`, `balanced if ${ctx.sym.y} = ${nice(lv.yF, lv.y)}`);
     return { ...lv, hint };
   };
 
@@ -207,13 +224,13 @@ export default function WaagemodellApp() {
     if (!past.length) return;
     setFuture((f) => [scales, ...f].slice(0, 40));
     setScales(past[past.length - 1]); setPast(past.slice(0, -1)); setStage(null);
-    setMsg({ t: "Ein Schritt zurück.", ok: true });
+    setMsg({ t: tr("Ein Schritt zurück.", "One step back."), ok: true });
   };
   const redo = () => {
     if (!future.length) return;
     setPast((p) => [...p.slice(-40), scales]);
     setScales(future[0]); setFuture(future.slice(1)); setStage(null);
-    setMsg({ t: "Wieder vorwärts.", ok: true });
+    setMsg({ t: tr("Wieder vorwärts.", "Forward again."), ok: true });
   };
 
   /* ---- Animationen ---- */
@@ -259,12 +276,13 @@ export default function WaagemodellApp() {
     const d = { x: F(0), y: F(0), k: F(0) }; d[kind] = F(n);
     const L = panAdd(s.L, d), R = panAdd(s.R, d);
     if (!anti && !kalkuel && [L, R].some((p) => KIND.some((k) => fVal(p[k]) < 0))) {
-      warn("zu-viel", null, kalkuel ? null : { label: "ohne Waage weiterrechnen", run: () => setKalkuel(true) }); return;
+      warn("zu-viel", null, kalkuel ? null : { label: tr("ohne Waage weiterrechnen", "continue without the scale"), run: () => setKalkuel(true) }); return;
     }
     animatePan(id, kind, [[fVal(s.L[kind]), fVal(L[kind])], [fVal(s.R[kind]), fVal(R[kind])]]);
     const wort = kind === "k" ? (Math.abs(n) === 1 ? `${ctx.nomen.k.ein} ${ctx.nomen.k.sg}` : `${Math.abs(n)} ${ctx.nomen.k.pl}`) : `${Math.abs(n)}× ${kind === "x" ? ctx.xName : ctx.yName}`;
     commit(scales.map((v) => (v.id === id ? withStep(v, L, R, { op: "add", kind, n }) : v)),
-      { t: `Auf beiden Seiten ${wort} ${n < 0 ? "weggenommen" : "dazugelegt"} – das Gleichgewicht bleibt.`, ok: true });
+      { t: n < 0 ? tr(`Auf beiden Seiten ${wort} weggenommen – das Gleichgewicht bleibt.`, `Took ${wort} away on both sides – the scale stays balanced.`)
+        : tr(`Auf beiden Seiten ${wort} dazugelegt – das Gleichgewicht bleibt.`, `Added ${wort} on both sides – the scale stays balanced.`), ok: true });
   };
   const oneSide = (id, side, kind, n) => {
     const s = scales.find((v) => v.id === id); if (!s) return;
@@ -277,9 +295,9 @@ export default function WaagemodellApp() {
     setScales(scales.map((v) => (v.id === id ? r.scale : v)));
     setStage(null);
     if (r.art === "aequivalent") {
-      setMsg({ t: `Wieder im Gleichgewicht: auf beiden Seiten ${noteStr(r.note, ctx.sym)}. Das ist eine Äquivalenzumformung.`, ok: true });
+      setMsg({ t: tr(`Wieder im Gleichgewicht: auf beiden Seiten ${noteStr(r.note, ctx.sym)}. Das ist eine Äquivalenzumformung.`, `Balanced again: ${noteStr(r.note, ctx.sym)} on both sides. That is an equivalence transformation.`), ok: true });
     } else if (r.art === "zurueck") {
-      setMsg({ t: "Wieder wie vorher – die Waage ist im Gleichgewicht.", ok: true });
+      setMsg({ t: tr("Wieder wie vorher – die Waage ist im Gleichgewicht.", "Back to how it was – the scale is balanced."), ok: true });
     } else {
       const sol = solNums || { x: xv, y: yv };
       const waagerecht = relation(r.scale.L, r.scale.R, sol.x, sol.y) === "=";
@@ -297,25 +315,25 @@ export default function WaagemodellApp() {
         if (kalkuel) {
           const f = F(1, n);
           commit(scales.map((v) => (v.id === active.id ? withStep(v, panScale(active.L, f), panScale(active.R, f), { op: "div", n, frei: true }) : v)),
-            { t: `Ohne Waage gerechnet: beide Seiten durch ${n} geteilt.`, ok: true });
+            { t: tr(`Ohne Waage gerechnet: beide Seiten durch ${n} geteilt.`, `Calculated without the scale: both sides divided by ${n}.`), ok: true });
           return;
         }
-        warn("teilt-nicht", { n }, { label: "ohne Waage weiterrechnen", run: () => setKalkuel(true) });
+        warn("teilt-nicht", { n }, { label: tr("ohne Waage weiterrechnen", "continue without the scale"), run: () => setKalkuel(true) });
         return;
       }
     }
     setStage({ scaleId: active.id, type, n });
-    setMsg({ t: type === "div" ? `Beide Waagschalen sind in ${n} gleich schwere Haufen zerlegt. Nimm auf beiden Seiten ${n - 1} Haufen weg – ein Haufen bleibt liegen.` : `Beide Waagschalen ${n}-mal nebeneinander gelegt. Schütte sie zusammen – das Gleichgewicht bleibt.`, ok: true });
+    setMsg({ t: type === "div" ? tr(`Beide Waagschalen sind in ${n} gleich schwere Haufen zerlegt. Nimm auf beiden Seiten ${n - 1} Haufen weg – ein Haufen bleibt liegen.`, `Both pans are split into ${n} equally heavy piles. Take ${n - 1} piles away on both sides – one pile stays.`) : tr(`Beide Waagschalen ${n}-mal nebeneinander gelegt. Schütte sie zusammen – das Gleichgewicht bleibt.`, `Both pans laid out ${n} times side by side. Pour them together – the scale stays balanced.`), ok: true });
   };
   const applyStage = () => {
     if (!stage) return;
     const s = scales.find((v) => v.id === stage.scaleId);
     const f = stage.type === "div" ? F(1, stage.n) : F(stage.n);
     commit(scales.map((v) => (v.id === s.id ? withStep(v, panScale(s.L, f), panScale(s.R, f), { op: stage.type, n: stage.n }) : v)),
-      { t: stage.type === "div" ? "Auf jeder Seite ist ein Haufen liegen geblieben." : "Zusammengeschüttet.", ok: true });
+      { t: stage.type === "div" ? tr("Auf jeder Seite ist ein Haufen liegen geblieben.", "One pile is left on each side.") : tr("Zusammengeschüttet.", "Poured together."), ok: true });
     setStage(null);
   };
-  const swapSides = () => offen ? setMsg({ t: meldung("erst-ausgleichen"), ok: false }) : commit(scales.map((v) => (v.id === active.id ? withStep(v, v.R, v.L, { op: "swap" }) : v)), { t: "Die Waagschalen wurden vertauscht.", ok: true });
+  const swapSides = () => offen ? setMsg({ t: meldung("erst-ausgleichen"), ok: false }) : commit(scales.map((v) => (v.id === active.id ? withStep(v, v.R, v.L, { op: "swap" }) : v)), { t: tr("Die Waagschalen wurden vertauscht.", "The pans have been swapped."), ok: true });
 
   /* ---- Drag & Drop ---- */
   const dragRef = useRef(null);
@@ -368,7 +386,7 @@ export default function WaagemodellApp() {
     const r = s.prot[i];
     const prot = s.prot.slice(0, i + 1).map((e, j) => (j === i ? { ...e, note: null, bad: false } : e));
     commit(scales.map((v) => (v.id === id ? { ...v, L: r.L, R: r.R, prot, anker: null } : v)),
-      { t: `Zurück zu Schritt ${i + 1}. Alles danach ist verworfen.`, ok: true });
+      { t: tr(`Zurück zu Schritt ${i + 1}. Alles danach ist verworfen.`, `Back to step ${i + 1}. Everything after it has been discarded.`), ok: true });
   };
 
   /* Aufbauphase: eine oder mehrere Schalen in einem Schritt verändern.
@@ -388,13 +406,13 @@ export default function WaagemodellApp() {
     const next = scales.map((v) => (v.id === id
       ? { ...v, L: neu.L, R: neu.R, anker: null, prot: [{ L: neu.L, R: neu.R, note: null }] }
       : v));
-    commit(next, { t: text || "Aufbau: die Gleichung entsteht Stück für Stück mit.", ok: true });
+    commit(next, { t: text || tr("Aufbau: die Gleichung entsteht Stück für Stück mit.", "Build: the equation builds up piece by piece."), ok: true });
     setTask([]);
   };
   const buildDrop = (id, side, kind, n) => buildApply(id, [{ side, kind, n }]);
 
   function handleDrop(d, target) {
-    if (stage) { setMsg({ t: "Erst den Teilen-Schritt abschließen oder abbrechen.", ok: false }); return; }
+    if (stage) { setMsg({ t: tr("Erst den Teilen-Schritt abschließen oder abbrechen.", "Finish or cancel the splitting step first."), ok: false }); return; }
     const bauen = phase === "bauen";
     const fromPan = d.from !== "tray";
     const m = d.menge || 1;
@@ -403,7 +421,7 @@ export default function WaagemodellApp() {
         : oneSide(d.from.scaleId, d.from.side, d.kind, -d.from.sign * m));
     if (!d.moved && fromPan) { take(); return; }
     if (!d.moved && !fromPan) { trayActivate(d.kind, d.sign * m); return; }
-    if (!target) { setMsg({ t: "Leg die Teile auf eine Waagschale oder zurück in die Kiste.", ok: false }); return; }
+    if (!target) { setMsg({ t: tr("Leg die Teile auf eine Waagschale oder zurück in die Kiste.", "Put the pieces on a pan or back into the box."), ok: false }); return; }
     if (target === "tray") { if (fromPan) take(); return; }
     const parts = target.split(":"); const scaleId = Number(parts[1]), side = parts[2];
     if (fromPan) {
@@ -413,7 +431,7 @@ export default function WaagemodellApp() {
           buildApply(scaleId, [
             { side: d.from.side, kind: d.kind, n: -d.from.sign * m },
             { side, kind: d.kind, n: d.from.sign * m },
-          ], "Im Aufbau darfst du Teile umlegen – beim Umformen nicht mehr.");
+          ], tr("Im Aufbau darfst du Teile umlegen – beim Umformen nicht mehr.", "While building you may move pieces across – not anymore when transforming."));
           return;
         }
         warn("hinueber"); return;
@@ -444,10 +462,10 @@ export default function WaagemodellApp() {
       const rest = iso.v === "x" ? { ...p, x: F(0) } : { ...p, y: F(0) };
       return { rest, dazu: panScale(iso.expr, c), neu: panAdd(rest, panScale(iso.expr, c)) };
     };
-    const tl = teile(dst.L), tr = teile(dst.R);
-    const neu = mkScale(`${dst.label}′`, tl.neu, tr.neu);
+    const tl = teile(dst.L), tR = teile(dst.R);
+    const neu = mkScale(`${dst.label}′`, tl.neu, tR.neu);
     const eintritt = {};
-    [["L", tl], ["R", tr]].forEach(([side, t]) => {
+    [["L", tl], ["R", tR]].forEach(([side, t]) => {
       KIND.forEach((k) => {
         if (fZero(t.dazu[k])) return;
         const alt = Math.abs(fVal(t.rest[k]));
@@ -455,7 +473,7 @@ export default function WaagemodellApp() {
       });
     });
     neu.via = "einsetzen";
-    commit([...scales, neu], { t: `Jeder ${iso.v === "x" ? ctx.xName : ctx.yName} aus (${dst.label}) wurde durch den Inhalt der anderen Waagschale von (${src.label}) ersetzt – beides wiegt ja gleich viel.`, ok: true });
+    commit([...scales, neu], { t: tr(`Jeder ${iso.v === "x" ? ctx.xName : ctx.yName} aus (${dst.label}) wurde durch den Inhalt der anderen Waagschale von (${src.label}) ersetzt – beides wiegt ja gleich viel.`, `Every ${iso.v === "x" ? ctx.xName : ctx.yName} in (${dst.label}) was replaced by the contents of the other pan of (${src.label}) – after all, both weigh the same.`), ok: true });
     setActiveId(neu.id);
     if (Object.keys(eintritt).length) {
       setEnter(eintritt);
@@ -470,7 +488,7 @@ export default function WaagemodellApp() {
     if (!ia || !ib || ia.v !== ib.v) { warn("gleichsetzen"); return; }
     const neu = mkScale(`${A.label}=${B.label}`, ia.expr, ib.expr);
     neu.via = "gleichsetzen";
-    commit([...scales, neu], { t: `Beide Waagen tragen dasselbe – also wiegen auch die beiden anderen Waagschalen gleich viel.`, ok: true });
+    commit([...scales, neu], { t: tr("Beide Waagen tragen dasselbe – also wiegen auch die beiden anderen Waagschalen gleich viel.", "Both scales carry the same thing – so the two other pans weigh the same too."), ok: true });
     setActiveId(neu.id);
   };
   const addieren = (aId, bId, minus) => {
@@ -478,7 +496,7 @@ export default function WaagemodellApp() {
     const A = scales.find((s) => s.id === aId), B = scales.find((s) => s.id === bId), f = F(minus ? -1 : 1);
     const neu = mkScale(`${A.label}${minus ? "−" : "+"}${B.label}`, panAdd(A.L, panScale(B.L, f)), panAdd(A.R, panScale(B.R, f)));
     neu.via = "addieren";
-    commit([...scales, neu], { t: minus ? `Von jeder Waagschale von (${A.label}) wurde der Inhalt von (${B.label}) abgenommen.` : `Der Inhalt von (${B.label}) wurde auf die passenden Waagschalen von (${A.label}) geschüttet.`, ok: true });
+    commit([...scales, neu], { t: minus ? tr(`Von jeder Waagschale von (${A.label}) wurde der Inhalt von (${B.label}) abgenommen.`, `The contents of (${B.label}) were taken off each pan of (${A.label}).`) : tr(`Der Inhalt von (${B.label}) wurde auf die passenden Waagschalen von (${A.label}) geschüttet.`, `The contents of (${B.label}) were poured onto the matching pans of (${A.label}).`), ok: true });
     setActiveId(neu.id);
   };
 
@@ -493,17 +511,17 @@ export default function WaagemodellApp() {
   };
   const leereWaage = (m) => {
     setup(m === "lgs" ? [{ L: P(), R: P() }, { L: P(), R: P() }] : [{ L: P(), R: P() }], m, "bauen");
-    setMsg({ t: "Leere Waage im Gleichgewicht. Leg Teile auf – die Gleichung entsteht rechts mit.", ok: true });
+    setMsg({ t: tr("Leere Waage im Gleichgewicht. Leg Teile auf – die Gleichung entsteht rechts mit.", "Empty scale, balanced. Add pieces – the equation builds up alongside."), ok: true });
   };
   const zumAufbau = () => {
     setPhase("bauen"); setTask([]); setStage(null);
     setScales((sc) => sc.map((v) => (v.anker ? { ...v, anker: null } : v)));
-    setMsg({ t: "Zurück im Aufbau: du kannst jede Seite wieder einzeln verändern.", ok: true });
+    setMsg({ t: tr("Zurück im Aufbau: du kannst jede Seite wieder einzeln verändern.", "Back in build mode: you can change each side on its own again."), ok: true });
   };
   const startUmformen = () => {
-    if (scales.every((s) => panEmpty(s.L) && panEmpty(s.R))) { setMsg({ t: "Die Waage ist noch leer. Leg erst Teile auf.", ok: false }); return; }
+    if (scales.every((s) => panEmpty(s.L) && panEmpty(s.R))) { setMsg({ t: tr("Die Waage ist noch leer. Leg erst Teile auf.", "The scale is still empty. Add some pieces first."), ok: false }); return; }
     const ns = scales.map((s) => ({ ...s, anker: null, prot: [{ L: s.L, R: s.R, note: null }] }));
-    commit(ns, { t: "Ab jetzt zählt nur noch, was auf beiden Seiten gleichzeitig passiert.", ok: true });
+    commit(ns, { t: tr("Ab jetzt zählt nur noch, was auf beiden Seiten gleichzeitig passiert.", "From now on, only what happens on both sides at once counts."), ok: true });
     setTask(ns.slice(0, mode === "lgs" ? 2 : 1).map((s) => ({ L: s.L, R: s.R })));
     setPhase("umformen");
     setPanel(null);
@@ -522,14 +540,14 @@ export default function WaagemodellApp() {
   const load = (m, i) => {
     if (m === "einzeln") { const a = A1[i]; setup([{ L: a.L, R: a.R }], m); }
     else { const a = A2[i]; setup([a.A, a.B], m); }
-    setMsg({ t: "Neue Aufgabe. Nimm auf beiden Seiten dasselbe weg, bis ein Block allein liegt.", ok: true });
+    setMsg({ t: tr("Neue Aufgabe. Nimm auf beiden Seiten dasselbe weg, bis ein Block allein liegt.", "New task. Take the same away on both sides until a block is on its own."), ok: true });
   };
   const zufall = (lvl) => {
     const g = lvl === 4 ? genNeg() : genTask(lvl);
     setup(g.scales, g.mode);
     if (lvl === 4) setAnti(true);
     setLevel(lvl);
-    setMsg({ t: (LEVELS.find((l) => l.id === lvl) || {}).hint || "Los geht's.", ok: true });
+    setMsg({ t: (LEVELS.find((l) => l.id === lvl) || {}).hint || tr("Los geht's.", "Let's go."), ok: true });
   };
   const buildFromInput = () => {
     try {
@@ -542,7 +560,7 @@ export default function WaagemodellApp() {
         return;
       }
       setup(parsed, mode);
-      setMsg({ t: "Waage aufgebaut. Jedes Teil steht für einen Summanden der Gleichung.", ok: true });
+      setMsg({ t: tr("Waage aufgebaut. Jedes Teil steht für einen Summanden der Gleichung.", "Scale built. Each piece stands for a term of the equation."), ok: true });
     } catch (err) { setPending(null); setSeite("arbeit"); setPanel("aufgabe"); warn("eingabe", String(err.message || err)); }
   };
   const fixPending = () => {
@@ -560,7 +578,7 @@ export default function WaagemodellApp() {
       return cur;
     });
     setPast([]); setScales(ns); setTask(pending.map((p) => ({ L: p.L, R: p.R }))); setActiveId(1); setPending(null); setStage(null); setPhase("umformen"); setPanel(null);
-    setMsg({ t: "Die nötigen Umformungen stehen im Protokoll – danach liegt alles im positiven Bereich und passt auf die Waage.", ok: true });
+    setMsg({ t: tr("Die nötigen Umformungen stehen im Protokoll – danach liegt alles im positiven Bereich und passt auf die Waage.", "The necessary steps are in the log – after them everything is positive and fits on the scale."), ok: true });
   };
 
   /* ---- Lernpfade ---- */
@@ -569,9 +587,9 @@ export default function WaagemodellApp() {
     setup(gl.map((g) => ({ L: g.L, R: g.R })), gl.length === 2 ? "lgs" : "einzeln");
     /* Probierstationen: die Waage wiegt sofort mit dem eingestellten Wert */
     if (st && st.probieren) setProbing(true);
-    setMsg({ t: st && st.probieren ? "Bewege den Regler, bis die Waage waagerecht steht. Deine Lösung trägst du oben ein."
-      : st && st.waage === "aus" ? "Forme mit den Tasten um, bis x allein steht. Jede Umformung erscheint im Rechenweg. Deine Lösung trägst du oben ein."
-        : gl.length === 2 ? "Forme an den Waagen um. Deine Lösung trägst du oben ein." : "Forme an der Waage um, bis ein Block allein liegt. Deine Lösung trägst du oben ein.", ok: true });
+    setMsg({ t: st && st.probieren ? tr("Bewege den Regler, bis die Waage waagerecht steht. Deine Lösung trägst du oben ein.", "Move the slider until the scale is level. Enter your solution above.")
+      : st && st.waage === "aus" ? tr("Forme mit den Tasten um, bis x allein steht. Jede Umformung erscheint im Rechenweg. Deine Lösung trägst du oben ein.", "Transform with the buttons until x is on its own. Every step appears in the working. Enter your solution above.")
+        : gl.length === 2 ? tr("Forme an den Waagen um. Deine Lösung trägst du oben ein.", "Transform on the scales. Enter your solution above.") : tr("Forme an der Waage um, bis ein Block allein liegt. Deine Lösung trägst du oben ein.", "Transform on the scale until a block is on its own. Enter your solution above."), ok: true });
   };
   const lpAufgabe = (id) => {
     const st = STATIONEN[id];
@@ -592,7 +610,7 @@ export default function WaagemodellApp() {
        „Lösung anzeigen“. Stattdessen eine leere Waage. */
     if (lp) {
       setup([{ L: P(), R: P() }], "einzeln", "bauen");
-      setMsg({ t: "Zieh Teile aus der Kiste auf die Schalen – jede Seite für sich. Die Gleichung entsteht mit.", ok: true });
+      setMsg({ t: tr("Zieh Teile aus der Kiste auf die Schalen – jede Seite für sich. Die Gleichung entsteht mit.", "Drag pieces from the box onto the pans – one side at a time. The equation builds up as you go."), ok: true });
       setAnti(false); setProbieren(false); setProbing(false); setWaageHilfe(false);
     }
     setLp(null); setLpAuswahl(auswahl); setSeite("lernpfade"); setPanel(null); setPresenting(false);
@@ -613,17 +631,17 @@ export default function WaagemodellApp() {
     if (r.leer) { setLp({ ...lp, meldung: { t: r.text, ok: false } }); return; }
     if (!r.ok) {
       setLp({ ...lp, versucht: true, meldung: { t: r.text, ok: false } });
-      if (!r.richtigOhneVerfahren) setLog((l) => [...l, { kind: "lernpfad", t: `${lpStation.titel}: ${r.text}`, when: new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }), eq: lp.aufgabe.zeige.join(" / ") }]);
+      if (!r.richtigOhneVerfahren) setLog((l) => [...l, { kind: "lernpfad", t: `${lpStation.titel}: ${r.text}`, when: new Date().toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }), eq: lp.aufgabe.zeige.join(" / ") }]);
       return;
     }
-    if (lp.gezeigt) { setLp({ ...lp, erledigt: true, meldung: { t: `${r.text} Weil die Lösung angezeigt wurde, zählt diese Aufgabe nicht mit.`, ok: true } }); return; }
+    if (lp.gezeigt) { setLp({ ...lp, erledigt: true, meldung: { t: `${r.text} ${tr("Weil die Lösung angezeigt wurde, zählt diese Aufgabe nicht mit.", "Because the solution was shown, this task doesn’t count.")}`, ok: true } }); return; }
     const id = lpStation.id, vorher = Fortschritt.geschafft(lpStand, id);
     const neu = Fortschritt.richtigGeloest(lpStand, id);
     setLpStand(neu);
     const rest = lpStation.ziel - neu[id];
     const zusatz = !vorher && Fortschritt.geschafft(neu, id)
-      ? (lpStation.test ? " Abschlusstest bestanden – du hast den ganzen Lernpfad geschafft!" : " Station geschafft! Die nächste Station ist jetzt frei.")
-      : rest > 0 ? ` Noch ${rest} richtig, dann ist die Station geschafft.` : "";
+      ? (lpStation.test ? tr(" Abschlusstest bestanden – du hast den ganzen Lernpfad geschafft!", " Final test passed – you’ve completed the whole learning path!") : tr(" Station geschafft! Die nächste Station ist jetzt frei.", " Station complete! The next station is now unlocked."))
+      : rest > 0 ? tr(` Noch ${rest} richtig, dann ist die Station geschafft.`, ` ${rest} more correct and the station is complete.`) : "";
     setLp({ ...lp, versucht: true, erledigt: true, meldung: { t: r.text + zusatz, ok: true } });
   };
   /* Lösung erst nach einem eigenen Versuch – sonst bricht die Selbstkontrolle */
@@ -631,16 +649,16 @@ export default function WaagemodellApp() {
     if (!lp || !lp.versucht || lp.gezeigt) return;
     if (lp.stufe === "vor") {
       lpLaden(lp.aufgabe.gl, lpStation);
-      setLp({ ...lp, stufe: "loesen", gezeigt: true, versucht: false, meldung: { t: `So lautet die Gleichung: ${lp.aufgabe.gl.map((g) => eqOf(g.L, g.R)).join("  und  ")}. Diese Aufgabe zählt nicht mit – löse sie trotzdem zu Ende.`, ok: true } });
+      setLp({ ...lp, stufe: "loesen", gezeigt: true, versucht: false, meldung: { t: tr(`So lautet die Gleichung: ${lp.aufgabe.gl.map((g) => eqOf(g.L, g.R)).join("  und  ")}. Diese Aufgabe zählt nicht mit – löse sie trotzdem zu Ende.`, `This is the equation: ${lp.aufgabe.gl.map((g) => eqOf(g.L, g.R)).join("  and  ")}. This task doesn’t count – but solve it to the end anyway.`), ok: true } });
       return;
     }
-    setLp({ ...lp, gezeigt: true, erledigt: true, meldung: { t: `Lösung: ${loesungsText(lp.aufgabe)}. Diese Aufgabe zählt nicht mit. Vollzieh den Weg an der Waage nach und mach dann mit der nächsten Aufgabe weiter.`, ok: true } });
+    setLp({ ...lp, gezeigt: true, erledigt: true, meldung: { t: tr(`Lösung: ${loesungsText(lp.aufgabe)}. Diese Aufgabe zählt nicht mit. Vollzieh den Weg an der Waage nach und mach dann mit der nächsten Aufgabe weiter.`, `Solution: ${loesungsText(lp.aufgabe)}. This task doesn’t count. Retrace the steps on the scale, then go on to the next task.`), ok: true } });
   };
   const lpZuruecksetzen = (pfadId) => setLpStand(Fortschritt.zuruecksetzen(pfadId));
 
   /* ---- Selbstkontrolle ---- */
   const pruefen = () => {
-    if (!loesung.x) { setMsg({ t: "Für diese Aufgabe gibt es keine eindeutige Lösung.", ok: false }); return; }
+    if (!loesung.x) { setMsg({ t: tr("Für diese Aufgabe gibt es keine eindeutige Lösung.", "This task doesn’t have a unique solution."), ok: false }); return; }
     const p = (s) => {
       const m = String(s).replace(",", ".").trim();
       if (!m) return null;
@@ -652,17 +670,18 @@ export default function WaagemodellApp() {
     const gx = p(guessX), gy = p(guessY);
     const brauchtY = !!loesung.y;
     if (gx === null || (brauchtY && gy === null)) {
-      setMsg({ t: `Trag deine Lösung erst in das Feld „meine Lösung ${ctx.sym.x} =${brauchtY ? `" und „${ctx.sym.y} ="` : "\u201c"} ein – dann vergleiche ich.`, ok: true });
+      setMsg({ t: tr(`Trag deine Lösung erst in das Feld „meine Lösung ${ctx.sym.x} =${brauchtY ? `" und „${ctx.sym.y} ="` : "\u201c"} ein – dann vergleiche ich.`,
+        `First enter your solution in the field “my solution ${ctx.sym.x} =${brauchtY ? `” and “${ctx.sym.y} =”` : "\u201d"} – then I’ll compare.`), ok: true });
       return;
     }
     if (Number.isNaN(gx) || (gy !== null && Number.isNaN(gy))) {
-      setMsg({ t: "Das kann ich nicht als Zahl lesen. Erlaubt sind zum Beispiel 3, −2, 1,5 oder 3/2.", ok: false });
+      setMsg({ t: tr("Das kann ich nicht als Zahl lesen. Erlaubt sind zum Beispiel 3, −2, 1,5 oder 3/2.", "I can’t read that as a number. Allowed are, for example, 3, −2, 1.5 or 3/2."), ok: false });
       return;
     }
     const okX = Math.abs(gx - fVal(loesung.x)) < 1e-9;
     const okY = !brauchtY || Math.abs(gy - fVal(loesung.y)) < 1e-9;
     if (okX && okY) {
-      setMsg({ t: "Richtig – setze zur Sicherheit noch in die Ausgangsgleichung ein, die Probe steht rechts.", ok: true });
+      setMsg({ t: tr("Richtig – setze zur Sicherheit noch in die Ausgangsgleichung ein, die Probe steht rechts.", "Correct – to be sure, put it into the original equation; the check is on the right."), ok: true });
       setXv(fVal(loesung.x)); if (loesung.y) setYv(fVal(loesung.y)); setProbing(true); setZeigeLoesung(true);
     } else warn("loesung-falsch");
   };
@@ -670,23 +689,23 @@ export default function WaagemodellApp() {
   /* ---- Arbeitsblatt ---- */
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const sheetHTML = (leer, mitLog) => {
-    const rows = scales.map((s) => `<h3>Waage (${esc(s.label)})</h3><table>${s.prot.map((r) => `<tr><td class="eq">${esc(eqOf(r.L, r.R, ctx.sym))}</td><td class="op">${leer ? "" : (r.note ? (r.bad ? "⚠ " : "| ") + esc(noteStr(r.note, ctx.sym)) : "")}</td></tr>`).join("")}</table>`).join("");
+    const rows = scales.map((s) => `<h3>${tr("Waage", "Scale")} (${esc(s.label)})</h3><table>${s.prot.map((r) => `<tr><td class="eq">${esc(eqOf(r.L, r.R, ctx.sym))}</td><td class="op">${leer ? "" : (r.note ? (r.bad ? "⚠ " : "| ") + esc(noteStr(r.note, ctx.sym)) : "")}</td></tr>`).join("")}</table>`).join("");
     const leerzeilen = leer ? `<table>${"<tr><td class='eq'>&nbsp;</td><td class='op'>|</td></tr>".repeat(6)}</table>` : "";
-    const logHTML = mitLog && log.length ? `<h3>Notierte Stolperstellen</h3><ul>${log.map((l) => `<li><b>${esc(l.when)}</b> · ${esc(l.kind)} · ${esc(l.eq)} — ${esc(l.t)}</li>`).join("")}</ul>` : "";
-    return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Waagemodell – Arbeitsblatt</title>
+    const logHTML = mitLog && log.length ? `<h3>${tr("Notierte Stolperstellen", "Recorded stumbling blocks")}</h3><ul>${log.map((l) => `<li><b>${esc(l.when)}</b> · ${esc(stolperName(l.kind))} · ${esc(l.eq)} — ${esc(l.t)}</li>`).join("")}</ul>` : "";
+    return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${tr("Waagemodell – Arbeitsblatt", "Waagemodell – Worksheet")}</title>
 <style>body{font-family:Georgia,serif;color:#22312B;max-width:700px;margin:32px auto;padding:0 16px}
 h1{font-size:22px;border-bottom:2px solid #22312B;padding-bottom:6px}h3{margin:18px 0 4px;font-size:15px;color:#7A5B22}
 table{border-collapse:collapse;width:100%}td{padding:4px 0;font-family:Menlo,monospace;font-size:15px}
 td.eq{border-bottom:1px dotted #bbb}td.op{width:150px;color:#7A5B22;border-bottom:1px dotted #bbb;padding-left:12px}
 .meta{font-size:12px;color:#5A6B62}ul{font-size:13px;line-height:1.6}@media print{body{margin:0}}</style></head><body>
-<h1>Äquivalenzumformungen am Waagemodell</h1>
-<p class="meta">Kontext: ${esc(ctx.name)} · ${esc(ctx.story)}</p>
-<h3>Aufgabe</h3><p style="font-family:Menlo,monospace;font-size:17px">${task.map((t) => esc(eqOf(t.L, t.R, ctx.sym))).join("<br>")}</p>
+<h1>${tr("Äquivalenzumformungen am Waagemodell", "Equivalence transformations on the balance scale")}</h1>
+<p class="meta">${tr("Kontext", "Context")}: ${esc(ctx.name)} · ${esc(ctx.story)}</p>
+<h3>${tr("Aufgabe", "Task")}</h3><p style="font-family:Menlo,monospace;font-size:17px">${task.map((t) => esc(eqOf(t.L, t.R, ctx.sym))).join("<br>")}</p>
 ${task.map((t) => sachtext(t.L, t.R, ctx)).filter(Boolean).map((x) => `<p>${esc(x)}</p>`).join("")}
-${leer ? "<h3>Dein Rechenweg</h3>" + leerzeilen : rows}
-<h3>Lösung</h3><p style="font-family:Menlo,monospace">${leer ? "________________" : esc(loesung.text)}</p>
-${leer ? "" : (probe || []).map((p) => `<p class="meta">Probe ${esc(p.eq)}: ${p.l} = ${p.r} ${p.ok ? "✓" : "✗"}</p>`).join("")}
-${kalkuel ? '<p class="meta">Teile des Rechenwegs entstanden im Kalk\u00fclmodus, also ohne die Grenzen des Waagemodells.</p>' : ""}
+${leer ? `<h3>${tr("Dein Rechenweg", "Your working")}</h3>` + leerzeilen : rows}
+<h3>${tr("Lösung", "Solution")}</h3><p style="font-family:Menlo,monospace">${leer ? "________________" : esc(loesung.text)}</p>
+${leer ? "" : (probe || []).map((p) => `<p class="meta">${tr("Probe", "Check")} ${esc(p.eq)}: ${p.l} = ${p.r} ${p.ok ? "✓" : "✗"}</p>`).join("")}
+${kalkuel ? `<p class="meta">${tr("Teile des Rechenwegs entstanden im Kalk\u00fclmodus, also ohne die Grenzen des Waagemodells.", "Parts of the working were done in symbolic mode, i.e. without the limits of the balance model.")}</p>` : ""}
 ${logHTML}</body></html>`;
   };
   const download = (leer, mitLog) => {
@@ -695,12 +714,12 @@ ${logHTML}</body></html>`;
       if (typeof URL === "undefined" || !URL.createObjectURL) throw new Error("kein Download");
       const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
       const a = document.createElement("a");
-      a.href = url; a.download = `waagemodell-arbeitsblatt${leer ? "-leer" : ""}.html`;
+      a.href = url; a.download = tr(`waagemodell-arbeitsblatt${leer ? "-leer" : ""}.html`, `waagemodell-worksheet${leer ? "-blank" : ""}.html`);
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
       setSheet(html);
-      setMsg({ t: "Arbeitsblatt heruntergeladen. Falls der Browser das blockiert, steht der Quelltext unten zum Kopieren.", ok: true });
-    } catch (e) { setSheet(html); setMsg({ t: "Download nicht möglich – der Quelltext steht unten zum Kopieren.", ok: false }); }
+      setMsg({ t: tr("Arbeitsblatt heruntergeladen. Falls der Browser das blockiert, steht der Quelltext unten zum Kopieren.", "Worksheet downloaded. If the browser blocks this, the source is below to copy."), ok: true });
+    } catch (e) { setSheet(html); setMsg({ t: tr("Download nicht möglich – der Quelltext steht unten zum Kopieren.", "Download not possible – the source is below to copy."), ok: false }); }
   };
 
   /* ---- Zustand in der Adresszeile ---- */
@@ -777,12 +796,12 @@ ${logHTML}</body></html>`;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(url).then(
-          () => setMsg({ t: "Link kopiert – wer ihn öffnet, bekommt genau diese Aufgabe.", ok: true }),
-          () => setMsg({ t: "Der Link steht unten zum Kopieren bereit.", ok: true }));
+          () => setMsg({ t: tr("Link kopiert – wer ihn öffnet, bekommt genau diese Aufgabe.", "Link copied – whoever opens it gets exactly this task."), ok: true }),
+          () => setMsg({ t: tr("Der Link steht unten zum Kopieren bereit.", "The link is below, ready to copy."), ok: true }));
         return;
       }
     } catch (e) { /* Zwischenablage nicht verfügbar */ }
-    setMsg({ t: "Der Link steht unten zum Kopieren bereit.", ok: true });
+    setMsg({ t: tr("Der Link steht unten zum Kopieren bereit.", "The link is below, ready to copy."), ok: true });
   };
   useEffect(() => {
     try {
@@ -794,7 +813,7 @@ ${logHTML}</body></html>`;
         if (CONTEXTS[d.ctxKey]) setCtxKey(d.ctxKey);
         setTask(d.taskLen ? d.scales.slice(0, d.taskLen).map((sc) => ({ L: sc.prot[0].L, R: sc.prot[0].R })) : []);
         setActiveId(d.scales[0].id); setPast([]);
-        setMsg({ t: "Stand aus der Adresszeile wiederhergestellt.", ok: true });
+        setMsg({ t: tr("Stand aus der Adresszeile wiederhergestellt.", "Restored your work from the address bar."), ok: true });
         wiederhergestellt.current = true;
         return;
       }
@@ -806,10 +825,10 @@ ${logHTML}</body></html>`;
       const fertig = parsed.map((pp) => (representable(pp.L, pp.R) ? pp : repairSteps(pp.L, pp.R)));
       setup(fertig.map((pp) => ({ L: pp.L, R: pp.R })), e2 ? "lgs" : "einzeln");
       setEq1(e1); if (e2) setEq2(e2);
-      setMsg({ t: "Aufgabe aus dem Link geladen.", ok: true });
+      setMsg({ t: tr("Aufgabe aus dem Link geladen.", "Task loaded from the link."), ok: true });
     } catch (err) {
       wiederhergestellt.current = true;
-      setMsg({ t: `Der Link lässt sich nicht lesen: ${err.message || err}`, ok: false });
+      setMsg({ t: tr(`Der Link lässt sich nicht lesen: ${err.message || err}`, `The link can’t be read: ${err.message || err}`), ok: false });
     }
   }, []);
 
@@ -836,7 +855,7 @@ ${logHTML}</body></html>`;
       if (!armed) return;
       arm();
       if (pastRef.current.length) undoRef.current();
-      else setMsg({ t: "Die Zurück-Taste nimmt hier nur Rechenschritte zurück – die App bleibt offen.", ok: true });
+      else setMsg({ t: tr("Die Zurück-Taste nimmt hier nur Rechenschritte zurück – die App bleibt offen.", "The back button only undoes steps here – the app stays open."), ok: true });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -928,67 +947,67 @@ ${logHTML}</body></html>`;
         {/* Zone A: Kopfleiste – nur, was jede Stunde gebraucht wird */}
         {seite === "arbeit" && <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 10 }}>
           {!presenting && (lp
-            ? <button style={btn()} onClick={() => lpUebersicht()} title="Zur Übersicht der Lernpfade"><Home size={12} style={{ display: "inline" }} /> Lernpfade</button>
-            : <button style={btn()} onClick={() => { setSeite("start"); setPanel(null); }} title="Zur Startseite"><Home size={12} style={{ display: "inline" }} /> Start</button>)}
+            ? <button style={btn()} onClick={() => lpUebersicht()} title={tr("Zur Übersicht der Lernpfade", "To the learning paths overview")}><Home size={12} style={{ display: "inline" }} /> {tr("Lernpfade", "Learning paths")}</button>
+            : <button style={btn()} onClick={() => { setSeite("start"); setPanel(null); }} title={tr("Zur Startseite", "To the home screen")}><Home size={12} style={{ display: "inline" }} /> {tr("Start", "Home")}</button>)}
           {!presenting && !lp && <button style={chip(panel === "aufgabe")} aria-expanded={panel === "aufgabe"} onClick={() => umschalten("aufgabe")}>
-            <ListChecks size={12} style={{ display: "inline" }} /> Aufgabe</button>}
+            <ListChecks size={12} style={{ display: "inline" }} /> {tr("Aufgabe", "Task")}</button>}
           {!(lp && lp.stufe === "vor") && <>
-          <button style={btn({ opacity: past.length ? 1 : 0.45 })} onClick={undo} title="Strg+Z, in der Präsentation auch Pfeil links"><Undo2 size={12} style={{ display: "inline" }} /> zurück</button>
-          <button style={btn({ opacity: future.length ? 1 : 0.45 })} onClick={redo} title="Pfeil rechts in der Präsentation"><Redo2 size={12} style={{ display: "inline" }} /> vor</button>
+          <button style={btn({ opacity: past.length ? 1 : 0.45 })} onClick={undo} title={tr("Strg+Z, in der Präsentation auch Pfeil links", "Ctrl+Z, in presentation mode also left arrow")}><Undo2 size={12} style={{ display: "inline" }} /> {tr("zurück", "undo")}</button>
+          <button style={btn({ opacity: future.length ? 1 : 0.45 })} onClick={redo} title={tr("Pfeil rechts in der Präsentation", "Right arrow in presentation mode")}><Redo2 size={12} style={{ display: "inline" }} /> {tr("vor", "redo")}</button>
           </>}
           {!lp && <button style={chip(presenting)} onClick={() => { if (!presenting && !frei("praesentation")) return; setPresenting(!presenting); }}>
-            {!V.voll && !presenting ? <Lock size={12} style={{ display: "inline" }} /> : <Presentation size={12} style={{ display: "inline" }} />} {presenting ? "Präsentation beenden" : "Präsentation"}</button>}
-          {presenting && <button style={btn()} onClick={goFullscreen}><Maximize2 size={12} style={{ display: "inline" }} /> Vollbild</button>}
+            {!V.voll && !presenting ? <Lock size={12} style={{ display: "inline" }} /> : <Presentation size={12} style={{ display: "inline" }} />} {presenting ? tr("Präsentation beenden", "End presentation") : tr("Präsentation", "Presentation")}</button>}
+          {presenting && <button style={btn()} onClick={goFullscreen}><Maximize2 size={12} style={{ display: "inline" }} /> {tr("Vollbild", "Full screen")}</button>}
           {presenting && ["beides", "waage", "protokoll"].map((a) => (
             <button key={a} style={chip(ansicht === a)} onClick={() => setAnsicht(a)}
-              title={a === "beides" ? "Waage und Umformungen nebeneinander" : a === "waage" ? "nur die Waage" : "nur die Äquivalenzumformungen"}>
-              {a === "beides" ? "beides" : a === "waage" ? "nur Waage" : "nur Umformungen"}
+              title={a === "beides" ? tr("Waage und Umformungen nebeneinander", "Scale and steps side by side") : a === "waage" ? tr("nur die Waage", "only the scale") : tr("nur die Äquivalenzumformungen", "only the equivalence transformations")}>
+              {a === "beides" ? tr("beides", "both") : a === "waage" ? tr("nur Waage", "scale only") : tr("nur Umformungen", "steps only")}
             </button>
           ))}
           {presenting && <button style={chip(compact)} onClick={() => setCompact(!compact)}>
-            {compact ? <ChevronDown size={12} style={{ display: "inline" }} /> : <ChevronUp size={12} style={{ display: "inline" }} />} Bedienung {compact ? "einblenden" : "ausblenden"}
+            {compact ? <ChevronDown size={12} style={{ display: "inline" }} /> : <ChevronUp size={12} style={{ display: "inline" }} />} {compact ? tr("Bedienung einblenden", "Show controls") : tr("Bedienung ausblenden", "Hide controls")}
           </button>}
           {!presenting && <button style={{ ...chip(panel === "einstellungen"), marginLeft: "auto" }} aria-expanded={panel === "einstellungen"} onClick={() => umschalten("einstellungen")}>
-            <Settings2 size={12} style={{ display: "inline" }} /> Einstellungen{log.length ? ` · ${log.length}` : ""}</button>}
+            <Settings2 size={12} style={{ display: "inline" }} /> {tr("Einstellungen", "Settings")}{log.length ? ` · ${log.length}` : ""}</button>}
         </div>}
 
         {panel === "aufgabe" && !presenting && (
           <div style={{ ...card, marginBottom: 12, display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))" }}>
             <div>
-              <div style={eyebrow}>Aufgabe wählen</div>
+              <div style={eyebrow}>{tr("Aufgabe wählen", "Choose a task")}</div>
               <div className="flex flex-wrap items-center gap-2">
-                <button style={chip(mode === "einzeln")} onClick={() => leereWaage("einzeln")}>Eine Waage</button>
-                <button style={chip(mode === "lgs")} onClick={() => { if (frei("lgs")) leereWaage("lgs"); }}>{!V.voll && <Lock size={11} style={{ display: "inline", marginRight: 3 }} aria-label="Vollversion" />}Zwei Waagen</button>
-                <select style={btn()} value="" onChange={(e) => load(mode, +e.target.value)} aria-label="Beispielaufgabe">
-                  <option value="" disabled>Beispiel …</option>
+                <button style={chip(mode === "einzeln")} onClick={() => leereWaage("einzeln")}>{tr("Eine Waage", "One scale")}</button>
+                <button style={chip(mode === "lgs")} onClick={() => { if (frei("lgs")) leereWaage("lgs"); }}>{!V.voll && <Lock size={11} style={{ display: "inline", marginRight: 3 }} aria-label={tr("Vollversion", "Full version")} />}{tr("Zwei Waagen", "Two scales")}</button>
+                <select style={btn()} value="" onChange={(e) => load(mode, +e.target.value)} aria-label={tr("Beispielaufgabe", "Example task")}>
+                  <option value="" disabled>{tr("Beispiel …", "Example …")}</option>
                   {(mode === "einzeln" ? A1 : A2).map((a, i) => <option key={i} value={i}>{a.name}</option>)}
                 </select>
               </div>
               <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 8 }}>
-                <select style={btn()} value={level} onChange={(e) => setLevel(+e.target.value)} aria-label="Niveaustufe">
-                  {LEVELS.map((l) => <option key={l.id} value={l.id}>{l.name}{l.id === 5 && !V.voll ? " · Vollversion" : ""}</option>)}
+                <select style={btn()} value={level} onChange={(e) => setLevel(+e.target.value)} aria-label={tr("Niveaustufe", "Level")}>
+                  {LEVELS.map((l) => <option key={l.id} value={l.id}>{l.name}{l.id === 5 && !V.voll ? tr(" · Vollversion", " · full version") : ""}</option>)}
                 </select>
                 <button style={btn({ background: C.ink, color: C.paper, borderColor: C.ink })} onClick={() => { if (level === 5 && !frei("lgs")) return; zufall(level); }}>
-                  <Dices size={12} style={{ display: "inline" }} /> Zufallsaufgabe
+                  <Dices size={12} style={{ display: "inline" }} /> {tr("Zufallsaufgabe", "Random task")}
                 </button>
               </div>
               <div style={{ fontSize: 12.5, color: C.ink2, marginTop: 6 }}>{(LEVELS.find((l) => l.id === level) || {}).hint}</div>
             </div>
             <div>
-              <div style={eyebrow}>Gleichung eintippen</div>
+              <div style={eyebrow}>{tr("Gleichung eintippen", "Type an equation")}</div>
               <div className="flex flex-wrap items-center gap-2">
                 <input value={eq1} onChange={(e) => setEq1(e.target.value)} onKeyDown={(e) => e.key === "Enter" && buildFromInput()}
-                  placeholder="z. B. 2(x + 3) = 4x − 2" aria-label="Gleichung"
+                  placeholder={tr("z. B. 2(x + 3) = 4x − 2", "e.g. 2(x + 3) = 4x − 2")} aria-label={tr("Gleichung", "Equation")}
                   style={{ flex: "1 1 180px", fontFamily: MONO, fontSize: 14, padding: "8px 10px", border: `1px solid ${C.ink2}`, borderRadius: 6 }} />
                 {mode === "lgs" && <input value={eq2} onChange={(e) => setEq2(e.target.value)} onKeyDown={(e) => e.key === "Enter" && buildFromInput()}
-                  placeholder="zweite Gleichung" aria-label="zweite Gleichung"
+                  placeholder={tr("zweite Gleichung", "second equation")} aria-label={tr("zweite Gleichung", "second equation")}
                   style={{ flex: "1 1 180px", fontFamily: MONO, fontSize: 14, padding: "8px 10px", border: `1px solid ${C.ink2}`, borderRadius: 6 }} />}
               </div>
               <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 8 }}>
-                <button style={btn({ background: C.ink, color: C.paper, borderColor: C.ink })} onClick={buildFromInput}><Play size={12} style={{ display: "inline" }} /> Waage bauen</button>
-                {pending && <button style={btn({ borderColor: C.brassDark, color: C.brassDark })} onClick={fixPending}>waagentauglich machen</button>}
-                <button style={btn()} onClick={() => leereWaage(mode)} title="Leere Waage im Gleichgewicht, Aufbau Schale für Schale">leere Waage</button>
-                <button style={btn()} onClick={teilen} title="Erzeugt einen Link, der genau diese Aufgabe öffnet"><LinkIcon size={12} style={{ display: "inline" }} /> Link</button>
+                <button style={btn({ background: C.ink, color: C.paper, borderColor: C.ink })} onClick={buildFromInput}><Play size={12} style={{ display: "inline" }} /> {tr("Waage bauen", "Build scale")}</button>
+                {pending && <button style={btn({ borderColor: C.brassDark, color: C.brassDark })} onClick={fixPending}>{tr("waagentauglich machen", "make it fit the scale")}</button>}
+                <button style={btn()} onClick={() => leereWaage(mode)} title={tr("Leere Waage im Gleichgewicht, Aufbau Schale für Schale", "Empty balanced scale, build it pan by pan")}>{tr("leere Waage", "empty scale")}</button>
+                <button style={btn()} onClick={teilen} title={tr("Erzeugt einen Link, der genau diese Aufgabe öffnet", "Creates a link that opens exactly this task")}><LinkIcon size={12} style={{ display: "inline" }} /> Link</button>
               </div>
             </div>
           </div>
@@ -997,70 +1016,74 @@ ${logHTML}</body></html>`;
         {panel === "einstellungen" && !presenting && (
           <div style={{ ...card, marginBottom: 12, display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
             <div>
-              <div style={eyebrow}>Ansicht</div>
-              <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 8 }}>
-                <button style={chip(rechts)} aria-pressed={rechts} onClick={rechtsUmschalten} title="Rechenweg mit allen Äquivalenzumformungen neben der Waage">Rechenweg rechts {rechts ? "an" : "aus"}</button>
+              <div style={eyebrow}>{tr("Sprache · Language", "Language · Sprache")}</div>
+              <div className="flex flex-wrap items-center gap-2" role="group" aria-label={tr("Sprache", "Language")} style={{ marginBottom: 8 }}>
+                {[["de", "Deutsch"], ["en", "English"]].map(([k, name]) => <button key={k} lang={k} style={chip(lang === k)} aria-pressed={lang === k} onClick={() => { setLang(k); setMsg({ t: k === "en" ? "Language: English." : "Sprache: Deutsch.", ok: true }); }}>{name}</button>)}
               </div>
-              <div style={eyebrow}>Waage</div>
-              <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Stil der Waage">
-                {["comic", "klassisch", "real"].map((k) => <button key={k} style={chip(stilJetzt === k)} aria-pressed={stilJetzt === k} onClick={() => waehleStil(k)}>{!V.voll && k === "real" && <Lock size={11} style={{ display: "inline", marginRight: 3 }} aria-label="Vollversion" />}{STILE[k].name}</button>)}
+              <div style={eyebrow}>{tr("Ansicht", "View")}</div>
+              <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 8 }}>
+                <button style={chip(rechts)} aria-pressed={rechts} onClick={rechtsUmschalten} title={tr("Rechenweg mit allen Äquivalenzumformungen neben der Waage", "Working with all equivalence transformations next to the scale")}>{rechts ? tr("Rechenweg rechts an", "Working on the right: on") : tr("Rechenweg rechts aus", "Working on the right: off")}</button>
+              </div>
+              <div style={eyebrow}>{tr("Waage", "Scale")}</div>
+              <div className="flex flex-wrap items-center gap-2" role="group" aria-label={tr("Stil der Waage", "Scale style")}>
+                {["comic", "klassisch", "real"].map((k) => <button key={k} style={chip(stilJetzt === k)} aria-pressed={stilJetzt === k} onClick={() => waehleStil(k)}>{!V.voll && k === "real" && <Lock size={11} style={{ display: "inline", marginRight: 3 }} aria-label={tr("Vollversion", "Full version")} />}{STILE[k].name}</button>)}
               </div>
               <div className="flex flex-wrap items-center gap-2" style={{ marginTop: 8 }}>
-                <select style={btn()} value={ctxKey} onChange={(e) => { const k = e.target.value; if (k !== "algebra" && !frei("kontext")) return; setCtxKey(k); }} aria-label="Sachkontext">
-                  {Object.entries(CONTEXTS).map(([k, v]) => <option key={k} value={k}>{v.name}{k !== "algebra" && !V.voll ? " · Vollversion" : ""}</option>)}
+                <select style={btn()} value={ctxKey} onChange={(e) => { const k = e.target.value; if (k !== "algebra" && !frei("kontext")) return; setCtxKey(k); }} aria-label={tr("Sachkontext", "Real-life context")}>
+                  {Object.entries(CONTEXTS).map(([k, v]) => <option key={k} value={k}>{v.name}{k !== "algebra" && !V.voll ? tr(" · Vollversion", " · full version") : ""}</option>)}
                 </select>
               </div>
             </div>
             <div>
-              <div style={eyebrow}>Erweiterungen</div>
+              <div style={eyebrow}>{tr("Erweiterungen", "Extras")}</div>
               <div className="flex flex-wrap items-center gap-2">
-                <button style={chip(anti)} onClick={() => setAnti(!anti)} title="Rote Antikugeln: eine Kugel und eine Antikugel heben sich auf">Antikugeln {anti ? "an" : "aus"}</button>
-                {mode !== "lgs" && <button style={chip(showY)} onClick={() => setShowY(!showY)} title="Stellt zusätzlich y-Blöcke bereit">y-Blöcke {showY ? "an" : "aus"}</button>}
-                <button style={chip(kalkuel)} onClick={() => setKalkuel(!kalkuel)} title="Rechnen ohne die Grenzen des Waagemodells">Kalkül {kalkuel ? "an" : "aus"}</button>
-                <button style={chip(coupled)} onClick={() => setCoupled(!coupled)} title="An: Ein Tippen auf ein Teil nimmt es auf beiden Seiten zugleich weg. Aus: Jeder Zug wirkt nur auf eine Schale, die Waage kippt.">
-                  {coupled ? <Link2 size={12} style={{ display: "inline" }} /> : <Link2Off size={12} style={{ display: "inline" }} />} Automatisch beidseitig {coupled ? "an" : "aus"}</button>
+                <button style={chip(anti)} onClick={() => setAnti(!anti)} title={tr("Rote Antikugeln: eine Kugel und eine Antikugel heben sich auf", "Red anti-balls: a ball and an anti-ball cancel each other out")}>{tr("Antikugeln", "Anti-balls")} {anti ? tr("an", "on") : tr("aus", "off")}</button>
+                {mode !== "lgs" && <button style={chip(showY)} onClick={() => setShowY(!showY)} title={tr("Stellt zusätzlich y-Blöcke bereit", "Also provides y-blocks")}>{tr("y-Blöcke", "y-blocks")} {showY ? tr("an", "on") : tr("aus", "off")}</button>}
+                <button style={chip(kalkuel)} onClick={() => setKalkuel(!kalkuel)} title={tr("Rechnen ohne die Grenzen des Waagemodells", "Calculating without the limits of the scale model")}>{tr("Kalkül", "Symbolic")} {kalkuel ? tr("an", "on") : tr("aus", "off")}</button>
+                <button style={chip(coupled)} onClick={() => setCoupled(!coupled)} title={tr("An: Ein Tippen auf ein Teil nimmt es auf beiden Seiten zugleich weg. Aus: Jeder Zug wirkt nur auf eine Schale, die Waage kippt.", "On: tapping a piece takes it away on both sides at once. Off: every move affects one pan only and the scale tips.")}>
+                  {coupled ? <Link2 size={12} style={{ display: "inline" }} /> : <Link2Off size={12} style={{ display: "inline" }} />} {tr("Automatisch beidseitig", "Both sides automatically")} {coupled ? tr("an", "on") : tr("aus", "off")}</button>
               </div>
             </div>
             <div>
-              <div style={eyebrow}>Lehrkraft</div>
+              <div style={eyebrow}>{tr("Lehrkraft", "Teacher")}</div>
               <div className="flex flex-wrap items-center gap-2">
                 <button style={chip(hintStyle === "frage")} onClick={() => setHintStyle(hintStyle === "frage" ? "direkt" : "frage")}
-                  title="Fragend regt zum Nachdenken an, direkt sagt sofort, was zu tun ist">
-                  Hinweise: {hintStyle === "frage" ? "fragend" : "direkt"}
+                  title={tr("Fragend regt zum Nachdenken an, direkt sagt sofort, was zu tun ist", "Questioning makes students think, direct says straight away what to do")}>
+                  {tr("Hinweise", "Hints")}: {hintStyle === "frage" ? tr("fragend", "questioning") : tr("direkt", "direct")}
                 </button>
-                <button style={chip(showTeacher)} onClick={() => { if (!showTeacher && !frei("lehrkraft")) return; setShowTeacher(!showTeacher); }}>{V.voll ? <GraduationCap size={12} style={{ display: "inline" }} /> : <Lock size={12} style={{ display: "inline" }} />} Lehrkraft{log.length ? ` (${log.length})` : ""}</button>
+                <button style={chip(showTeacher)} onClick={() => { if (!showTeacher && !frei("lehrkraft")) return; setShowTeacher(!showTeacher); }}>{V.voll ? <GraduationCap size={12} style={{ display: "inline" }} /> : <Lock size={12} style={{ display: "inline" }} />} {tr("Lehrkraft", "Teacher")}{log.length ? ` (${log.length})` : ""}</button>
               </div>
             </div>
             {V.kaufbar && (
               <div>
-                <div style={eyebrow}>Vollversion</div>
+                <div style={eyebrow}>{tr("Vollversion", "Full version")}</div>
                 {V.voll
-                  ? <div style={{ fontSize: 13, color: C.ok }}><Check size={12} style={{ display: "inline" }} /> freigeschaltet – danke!</div>
+                  ? <div style={{ fontSize: 13, color: C.ok }}><Check size={12} style={{ display: "inline" }} /> {tr("freigeschaltet – danke!", "unlocked – thank you!")}</div>
                   : <button style={btn({ background: C.ink, color: C.paper, borderColor: C.ink })} onClick={() => { setGesperrt(null); setPanel("vollversion"); }}>
-                    <Sparkles size={12} style={{ display: "inline" }} /> Vollversion ansehen</button>}
+                    <Sparkles size={12} style={{ display: "inline" }} /> {tr("Vollversion ansehen", "See full version")}</button>}
               </div>
             )}
           </div>
         )}
 
         {panel === "vollversion" && !presenting && (
-          <div role="dialog" aria-label="Vollversion" style={{ ...card, marginBottom: 12, borderColor: C.brassDark, maxWidth: 640 }}>
-            <div style={eyebrow}>Vollversion</div>
-            {gesperrt && !V.voll && <p style={{ margin: "0 0 8px", fontSize: 14 }}><strong>{FUNKTIONEN[gesperrt]}</strong> gehört zur Vollversion.</p>}
+          <div role="dialog" aria-label={tr("Vollversion", "Full version")} style={{ ...card, marginBottom: 12, borderColor: C.brassDark, maxWidth: 640 }}>
+            <div style={eyebrow}>{tr("Vollversion", "Full version")}</div>
+            {gesperrt && !V.voll && <p style={{ margin: "0 0 8px", fontSize: 14 }}><strong>{FUNKTIONEN[gesperrt]}</strong> {tr("gehört zur Vollversion.", "is part of the full version.")}</p>}
             {V.voll
-              ? <p style={{ margin: "0 0 8px", fontSize: 14, color: C.ok }}>Die Vollversion ist freigeschaltet. Alle Funktionen stehen bereit.</p>
+              ? <p style={{ margin: "0 0 8px", fontSize: 14, color: C.ok }}>{tr("Die Vollversion ist freigeschaltet. Alle Funktionen stehen bereit.", "The full version is unlocked. All features are ready.")}</p>
               : <>
-                <p style={{ margin: "0 0 6px", fontSize: 14 }}>Zum Üben ist vieles kostenlos: Waage aufbauen, umformen, Aufgaben erzeugen, Lösung prüfen und die erste Station jedes Lernpfads. Die Vollversion schaltet frei:</p>
+                <p style={{ margin: "0 0 6px", fontSize: 14 }}>{tr("Zum Üben ist vieles kostenlos: Waage aufbauen, umformen, Aufgaben erzeugen, Lösung prüfen und die erste Station jedes Lernpfads. Die Vollversion schaltet frei:", "A lot is free for practice: building the scale, transforming, creating tasks, checking solutions and the first station of every learning path. The full version unlocks:")}</p>
                 <ul style={{ margin: "0 0 10px", paddingLeft: 20, fontSize: 14, lineHeight: 1.6 }}>
                   {Object.values(FUNKTIONEN).map((f) => <li key={f}>{f}</li>)}
                 </ul>
                 <div className="flex flex-wrap items-center gap-2">
                   <button style={btn({ background: C.ok, color: "#fff", borderColor: C.ok, opacity: V.beschaeftigt ? 0.6 : 1 })} disabled={V.beschaeftigt} onClick={V.kaufen}>
-                    <Sparkles size={12} style={{ display: "inline" }} /> Vollversion kaufen{V.preis ? ` · ${V.preis}` : ""}</button>
-                  <button style={btn({ opacity: V.beschaeftigt ? 0.6 : 1 })} disabled={V.beschaeftigt} onClick={V.wiederherstellen}>Kauf wiederherstellen</button>
-                  <button style={btn()} onClick={() => setPanel(null)}>schließen</button>
+                    <Sparkles size={12} style={{ display: "inline" }} /> {tr("Vollversion kaufen", "Buy full version")}{V.preis ? ` · ${V.preis}` : ""}</button>
+                  <button style={btn({ opacity: V.beschaeftigt ? 0.6 : 1 })} disabled={V.beschaeftigt} onClick={V.wiederherstellen}>{tr("Kauf wiederherstellen", "Restore purchase")}</button>
+                  <button style={btn()} onClick={() => setPanel(null)}>{tr("schließen", "close")}</button>
                 </div>
-                <p style={{ margin: "8px 0 0", fontSize: 12.5, color: C.ink2 }}>Einmaliger Kauf, kein Abo, keine Werbung. Bezahlt wird über Apple; die App erfährt nur, ob die Vollversion gekauft ist. Auf einem neuen Gerät genügt „Kauf wiederherstellen“.</p>
+                <p style={{ margin: "8px 0 0", fontSize: 12.5, color: C.ink2 }}>{tr("Einmaliger Kauf, kein Abo, keine Werbung. Bezahlt wird über Apple; die App erfährt nur, ob die Vollversion gekauft ist. Auf einem neuen Gerät genügt „Kauf wiederherstellen“.", "One-time purchase, no subscription, no ads. Payment is handled by Apple; the app only learns whether the full version has been bought. On a new device, just tap “Restore purchase”.")}</p>
               </>}
             {V.hinweis && <div role="status" style={{ marginTop: 8, fontSize: 13.5, color: V.hinweis.ok ? C.ok : C.neg }}>{V.hinweis.t}</div>}
           </div>
@@ -1084,8 +1107,8 @@ ${logHTML}</body></html>`;
         {seite === "arbeit" && !(lp && lp.stufe === "vor") && <>
         {/* Zone B: Phase – ersetzt Bestücken, zurück zum Aufbau und den Kopplungsschalter */}
         {!bare && !lp && (
-          <div role="group" aria-label="Phase" style={{ display: "inline-flex", gap: 2, padding: 3, marginBottom: 12, background: "#fff", border: `1px solid ${C.grid}`, borderRadius: 999 }}>
-            {[["bauen", "1 · Aufbauen"], ["umformen", "2 · Umformen"]].map(([ph, lbl]) => (
+          <div role="group" aria-label={tr("Phase", "Phase")} style={{ display: "inline-flex", gap: 2, padding: 3, marginBottom: 12, background: "#fff", border: `1px solid ${C.grid}`, borderRadius: 999 }}>
+            {[["bauen", tr("1 · Aufbauen", "1 · Build")], ["umformen", tr("2 · Umformen", "2 · Transform")]].map(([ph, lbl]) => (
               <button key={ph} aria-pressed={phase === ph}
                 onClick={() => { if (phase === ph) return; if (ph === "bauen") zumAufbau(); else startUmformen(); }}
                 style={{
@@ -1099,12 +1122,12 @@ ${logHTML}</body></html>`;
 
         {showTeacher && !presenting && (
           <div style={{ ...card, marginBottom: 12 }}>
-            <div style={eyebrow}>Stolperstellen in dieser Sitzung</div>
-            {log.length === 0 ? <div style={{ fontSize: 13, color: C.ink2 }}>Noch nichts notiert. Hier sammeln sich typische Fehlversuche: einseitiges Verändern, Hinüberschieben, zu viel wegnehmen, nicht aufgehende Teilungen, falsche Lösungen.</div> : (
+            <div style={eyebrow}>{tr("Stolperstellen in dieser Sitzung", "Stumbling blocks in this session")}</div>
+            {log.length === 0 ? <div style={{ fontSize: 13, color: C.ink2 }}>{tr("Noch nichts notiert. Hier sammeln sich typische Fehlversuche: einseitiges Verändern, Hinüberschieben, zu viel wegnehmen, nicht aufgehende Teilungen, falsche Lösungen.", "Nothing recorded yet. Typical mistakes collect here: changing one side only, moving pieces across, taking away too much, divisions that don’t work out, wrong solutions.")}</div> : (
               <>
                 <div className="flex flex-wrap gap-2" style={{ marginBottom: 8 }}>
                   {Object.entries(log.reduce((m, l) => ({ ...m, [l.kind]: (m[l.kind] || 0) + 1 }), {})).map(([k, v]) => (
-                    <span key={k} style={{ fontFamily: MONO, fontSize: 12, border: `1px solid ${C.grid}`, borderRadius: 20, padding: "3px 10px" }}>{k} · {v}</span>
+                    <span key={k} style={{ fontFamily: MONO, fontSize: 12, border: `1px solid ${C.grid}`, borderRadius: 20, padding: "3px 10px" }}>{stolperName(k)} · {v}</span>
                   ))}
                 </div>
                 <div style={{ maxHeight: 160, overflow: "auto", fontSize: 12.5, lineHeight: 1.55 }}>
@@ -1118,13 +1141,13 @@ ${logHTML}</body></html>`;
               </>
             )}
             <div className="flex flex-wrap gap-2" style={{ marginTop: 10 }}>
-              <button style={btn()} onClick={() => download(false, true)}><Printer size={12} style={{ display: "inline" }} /> Arbeitsblatt mit Lösung</button>
-              <button style={btn()} onClick={() => download(true, false)}><Printer size={12} style={{ display: "inline" }} /> Blanko zum Ausfüllen</button>
-              <button style={btn()} onClick={() => setSheet(sheet ? null : sheetHTML(false, true))}><Copy size={12} style={{ display: "inline" }} /> Quelltext anzeigen</button>
-              <button style={btn({ color: C.neg, borderColor: C.neg })} onClick={() => setLog([])}>Protokoll leeren</button>
+              <button style={btn()} onClick={() => download(false, true)}><Printer size={12} style={{ display: "inline" }} /> {tr("Arbeitsblatt mit Lösung", "Worksheet with solution")}</button>
+              <button style={btn()} onClick={() => download(true, false)}><Printer size={12} style={{ display: "inline" }} /> {tr("Blanko zum Ausfüllen", "Blank to fill in")}</button>
+              <button style={btn()} onClick={() => setSheet(sheet ? null : sheetHTML(false, true))}><Copy size={12} style={{ display: "inline" }} /> {tr("Quelltext anzeigen", "Show source")}</button>
+              <button style={btn({ color: C.neg, borderColor: C.neg })} onClick={() => setLog([])}>{tr("Protokoll leeren", "Clear log")}</button>
               <button style={chip(hintStyle === "frage")} onClick={() => setHintStyle(hintStyle === "frage" ? "direkt" : "frage")}
-                title="Fragend regt zum Nachdenken an, direkt sagt sofort, was zu tun ist">
-                Hinweise: {hintStyle === "frage" ? "fragend" : "direkt"}
+                title={tr("Fragend regt zum Nachdenken an, direkt sagt sofort, was zu tun ist", "Questioning makes students think, direct says straight away what to do")}>
+                {tr("Hinweise", "Hints")}: {hintStyle === "frage" ? tr("fragend", "questioning") : tr("direkt", "direct")}
               </button>
             </div>
             {sheet && <textarea readOnly value={sheet} onFocus={(e) => e.target.select()} style={{ width: "100%", height: 120, marginTop: 8, fontFamily: MONO, fontSize: 11, padding: 8, border: `1px solid ${C.grid}`, borderRadius: 6 }} />}
@@ -1133,11 +1156,11 @@ ${logHTML}</body></html>`;
 
         {share && !presenting && (
           <div style={{ ...card, marginBottom: 12 }}>
-            <div style={eyebrow}>Link zu dieser Aufgabe</div>
+            <div style={eyebrow}>{tr("Link zu dieser Aufgabe", "Link to this task")}</div>
             <div className="flex items-center gap-2" style={{ flexWrap: "wrap" }}>
               <input readOnly value={share} onFocus={(e) => e.target.select()}
                 style={{ flex: "1 1 260px", fontFamily: MONO, fontSize: 12, padding: "6px 8px", border: `1px solid ${C.ink2}`, borderRadius: 6 }} />
-              <button style={btn()} onClick={() => setShare(null)}>schließen</button>
+              <button style={btn()} onClick={() => setShare(null)}>{tr("schließen", "close")}</button>
             </div>
           </div>
         )}
@@ -1152,7 +1175,7 @@ ${logHTML}</body></html>`;
           }}>
             {phase === "umformen" && task.length > 0 && ctxKey !== "algebra" && sachtext(task[0].L, task[0].R, ctx) && (
               <div style={{ ...card, marginBottom: 8, borderLeft: `4px solid ${C.brass}` }}>
-                <div style={eyebrow}>Sachsituation</div>
+                <div style={eyebrow}>{tr("Sachsituation", "Situation")}</div>
                 <div style={{ fontSize: 14.5, lineHeight: 1.5 }}>
                   {task.map((t, i) => <div key={i}>{sachtext(t.L, t.R, ctx)}</div>)}
                 </div>
@@ -1175,7 +1198,7 @@ ${logHTML}</body></html>`;
                     <div style={{ textAlign: "center", marginTop: -6 }}>
                       <button style={btn({ padding: "2px 8px", color: C.ink2 })}
                         onClick={() => { const next = scales.filter((v) => v.id !== s.id); commit(next); if (activeId === s.id) setActiveId(next[0].id); }}>
-                        Waage ({s.label}) schließen
+                        {tr(`Waage (${s.label}) schließen`, `Close scale (${s.label})`)}
                       </button>
                     </div>
                   )}
@@ -1183,7 +1206,7 @@ ${logHTML}</body></html>`;
                     <div style={{ ...card, marginTop: 4, padding: 8 }}>
                       {["L", "R"].map((side) => (
                         <div key={side} className="flex items-center gap-2" style={{ marginBottom: 4, flexWrap: "wrap" }}>
-                          <span style={{ fontFamily: MONO, fontSize: 12, width: 52 }}>{side === "L" ? "links" : "rechts"}</span>
+                          <span style={{ fontFamily: MONO, fontSize: 12, width: 52 }}>{side === "L" ? tr("links", "left") : tr("rechts", "right")}</span>
                           {KIND.map((it) => (
                             <span key={it} className="flex items-center gap-1">
                               <button style={btn({ padding: "2px 7px" })} onClick={() => build(s.id, side, it, -1)}>−</button>
@@ -1211,7 +1234,7 @@ ${logHTML}</body></html>`;
                 {msg.aktion && (
                   <div style={{ marginTop: 8 }}>
                     <button style={btn({ borderColor: C.ink, background: C.ink, color: C.paper })}
-                      onClick={() => { msg.aktion.run(); setMsg({ t: "Kalkülmodus: Die Waage ist verlassen, negative Anzahlen und ungerade Teilungen sind jetzt erlaubt. Das Protokoll läuft weiter.", ok: true }); }}>
+                      onClick={() => { msg.aktion.run(); setMsg({ t: tr("Kalkülmodus: Die Waage ist verlassen, negative Anzahlen und ungerade Teilungen sind jetzt erlaubt. Das Protokoll läuft weiter.", "Symbolic mode: you’ve left the scale behind; negative amounts and uneven divisions are now allowed. The log carries on."), ok: true }); }}>
                       {msg.aktion.label}
                     </button>
                   </div>
@@ -1225,32 +1248,32 @@ ${logHTML}</body></html>`;
               ...kisteStil, marginTop: 10, display: bare || waageVerdeckt ? "none" : "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
               outline: hot === "tray" ? `3px dashed ${kisteStil.color}` : "none",
             }}>
-              <span style={{ fontFamily: kisteStil.fontFamily, fontWeight: 800, fontSize: 15, letterSpacing: ".04em" }}>Kiste</span>
+              <span style={{ fontFamily: kisteStil.fontFamily, fontWeight: 800, fontSize: 15, letterSpacing: ".04em" }}>{tr("Kiste", "Box")}</span>
               {["k", "x", ...(hasY ? ["y"] : [])].map((k) => (
                 <Piece key={k} kind={k} ctx={ctx} z={z} title={k === "k" ? ctx.unit : k === "x" ? ctx.xName : ctx.yName}
                   onPointerDown={(e) => startDrag(e, k, "tray", 1)} onActivate={() => trayActivate(k, 1)} />
               ))}
               {anti && <span style={{ display: "flex", gap: 6, alignItems: "center", paddingLeft: 8, borderLeft: `1px dashed ${kisteStil.color}` }}>
-                {["k", "x", ...(hasY ? ["y"] : [])].map((k) => <Piece key={"n" + k} kind={k} neg ctx={ctx} z={z} title="Antiteil"
+                {["k", "x", ...(hasY ? ["y"] : [])].map((k) => <Piece key={"n" + k} kind={k} neg ctx={ctx} z={z} title={tr("Antiteil", "anti-piece")}
                   onPointerDown={(e) => startDrag(e, k, "tray", -1)} onActivate={() => trayActivate(k, -1)} />)}
               </span>}
               <span style={{ fontSize: 13, flex: "1 1 170px", opacity: .9 }}>
-                {anti ? "Ein rotes Antiteil und ein normales Teil heben sich gegenseitig auf." : "Teile auf eine Schale ziehen legt dazu – von der Schale in die Kiste ziehen nimmt weg."}
+                {anti ? tr("Ein rotes Antiteil und ein normales Teil heben sich gegenseitig auf.", "A red anti-piece and a normal piece cancel each other out.") : tr("Teile auf eine Schale ziehen legt dazu – von der Schale in die Kiste ziehen nimmt weg.", "Dragging pieces onto a pan adds them – dragging them from the pan into the box takes them away.")}
               </span>
               {(phase === "bauen" || !coupled) && (
                 <button style={btn({ padding: "4px 8px" })} onClick={() => setActiveSide(activeSide === "L" ? "R" : "L")}
-                  title="Wohin ein Tippen auf ein Teil in der Kiste legt">Tippen legt {activeSide === "L" ? "links" : "rechts"} ab</button>
+                  title={tr("Wohin ein Tippen auf ein Teil in der Kiste legt", "Where tapping a piece in the box puts it")}>{activeSide === "L" ? tr("Tippen legt links ab", "Tap adds on the left") : tr("Tippen legt rechts ab", "Tap adds on the right")}</button>
               )}
             </div>
 
             {rechtsJetzt && active.prot.length > 1 && !bare && zeigeWaage && (
               <div style={{ ...card, marginTop: 10 }}>
-                <div style={eyebrow}>Schritte — Waage ({active.label})</div>
+                <div style={eyebrow}>{tr(`Schritte — Waage (${active.label})`, `Steps — scale (${active.label})`)}</div>
                 <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }}>
                   {active.prot.map((r, i) => {
                     const jetzt = i === active.prot.length - 1;
                     return (
-                      <button key={i} onClick={() => jumpTo(active.id, i)} title={jetzt ? "aktueller Stand" : `zurück zu Schritt ${i + 1}`}
+                      <button key={i} onClick={() => jumpTo(active.id, i)} title={jetzt ? tr("aktueller Stand", "current state") : tr(`zurück zu Schritt ${i + 1}`, `back to step ${i + 1}`)}
                         style={{
                           flex: "0 0 auto", textAlign: "left", padding: "6px 8px", borderRadius: 8, cursor: jetzt ? "default" : "pointer",
                           border: `1px solid ${jetzt ? C.brassDark : C.grid}`, background: jetzt ? "rgba(168,130,60,.12)" : "#fff",
@@ -1272,36 +1295,36 @@ ${logHTML}</body></html>`;
                 <div className="flex flex-wrap items-center gap-2">
                   <Scissors size={14} color={C.brassDark} />
                   <span style={{ fontSize: 13.5, flex: "1 1 220px" }}>
-                    {stage.type === "div" ? `Nimm auf beiden Seiten ${stage.n - 1} von ${stage.n} Haufen weg – der grüne bleibt liegen.` : `Beide Waagschalen liegen ${stage.n}-mal da. Alles zusammenschütten?`}
+                    {stage.type === "div" ? tr(`Nimm auf beiden Seiten ${stage.n - 1} von ${stage.n} Haufen weg – der grüne bleibt liegen.`, `Take ${stage.n - 1} of ${stage.n} piles away on both sides – the green one stays.`) : tr(`Beide Waagschalen liegen ${stage.n}-mal da. Alles zusammenschütten?`, `Both pans are there ${stage.n} times. Pour everything together?`)}
                   </span>
                   <button style={btn({ background: C.ok, color: "#fff", borderColor: C.ok })} onClick={applyStage}>
-                    {stage.type === "div" ? "Haufen wegnehmen" : "zusammenschütten"}
+                    {stage.type === "div" ? tr("Haufen wegnehmen", "Take piles away") : tr("zusammenschütten", "pour together")}
                   </button>
-                  <button style={btn()} onClick={() => setStage(null)}>abbrechen</button>
+                  <button style={btn()} onClick={() => setStage(null)}>{tr("abbrechen", "cancel")}</button>
                 </div>
               </div>
             )}
 
             {phase === "bauen" && (
               <div style={{ ...card, marginTop: 10, borderColor: C.ok }}>
-                <div style={eyebrow}>Aufbau</div>
+                <div style={eyebrow}>{tr("Aufbau", "Build")}</div>
                 <div className="flex items-center gap-2" style={{ flexWrap: "wrap" }}>
                   <span style={{ fontSize: 13.5, flex: "1 1 220px" }}>
-                    Teile aus der Kiste auf die Schalen ziehen – jede Seite für sich. Rechts wächst die Gleichung mit.
+                    {tr("Teile aus der Kiste auf die Schalen ziehen – jede Seite für sich. Rechts wächst die Gleichung mit.", "Drag pieces from the box onto the pans – one side at a time. The equation grows alongside.")}
                   </span>
-                  <button style={chip(edit)} onClick={() => setEdit(!edit)} title="Zähler für jede Schale einblenden">Bestücken</button>
-                  <button style={btn({ background: C.ok, color: "#fff", borderColor: C.ok })} onClick={startUmformen}>Umformen starten</button>
+                  <button style={chip(edit)} onClick={() => setEdit(!edit)} title={tr("Zähler für jede Schale einblenden", "Show counters for each pan")}>{tr("Bestücken", "Counters")}</button>
+                  <button style={btn({ background: C.ok, color: "#fff", borderColor: C.ok })} onClick={startUmformen}>{tr("Umformen starten", "Start transforming")}</button>
                 </div>
                 <div className="flex items-center gap-2" style={{ flexWrap: "wrap", marginTop: 8, borderTop: `1px dashed ${C.grid}`, paddingTop: 8 }}>
-                  <span style={{ fontFamily: MONO, fontSize: 12 }}>Ziel: {ctx.sym.x} =</span>
-                  <input value={ziel} onChange={(e) => setZiel(e.target.value)} placeholder="z. B. 3"
+                  <span style={{ fontFamily: MONO, fontSize: 12 }}>{tr("Ziel", "Target")}: {ctx.sym.x} =</span>
+                  <input value={ziel} onChange={(e) => setZiel(e.target.value)} placeholder={tr("z. B. 3", "e.g. 3")}
                     style={{ width: 64, fontFamily: MONO, fontSize: 13, padding: "4px 6px", border: `1px solid ${C.ink2}`, borderRadius: 6 }} />
                   {ziel.trim() !== "" && (() => {
                     const soll = Number(String(ziel).replace(",", "."));
                     const lv = levelValues(active.L, active.R, xv, yv);
                     const passt = lv.ok && Number.isFinite(soll) && Math.abs(lv.x - soll) < 1e-9;
                     return <span style={{ fontFamily: MONO, fontSize: 12, color: passt ? C.ok : C.ink2 }}>
-                      {passt ? "✓ die Waage passt zum Ziel" : lv.ok ? `noch nicht – aktuell ${ctx.sym.x} = ${Math.round(lv.x * 100) / 100}` : "so geht die Waage nie ins Gleichgewicht"}
+                      {passt ? tr("✓ die Waage passt zum Ziel", "✓ the scale matches the target") : lv.ok ? tr(`noch nicht – aktuell ${ctx.sym.x} = ${Math.round(lv.x * 100) / 100}`, `not yet – currently ${ctx.sym.x} = ${Math.round(lv.x * 100) / 100}`) : tr("so geht die Waage nie ins Gleichgewicht", "the scale will never balance like this")}
                     </span>;
                   })()}
                 </div>
@@ -1310,41 +1333,41 @@ ${logHTML}</body></html>`;
 
             {/* Zone C: Umformungsleiste – jede Taste ist genau eine Äquivalenzumformung */}
             {phase === "umformen" && <div style={{ ...card, marginTop: 10, opacity: offen ? 0.5 : 1 }}>
-              <div style={eyebrow}>Auf beiden Seiten zugleich{scales.length > 1 ? ` — Waage (${active.label})` : ""}</div>
-              {offen && <div style={{ fontSize: 13, color: C.neg, marginBottom: 8 }}>Erst die Waage wieder ins Gleichgewicht bringen – oder mit „zurück“ den letzten Zug zurücknehmen.</div>}
+              <div style={eyebrow}>{tr("Auf beiden Seiten zugleich", "On both sides at once")}{scales.length > 1 ? tr(` — Waage (${active.label})`, ` — scale (${active.label})`) : ""}</div>
+              {offen && <div style={{ fontSize: 13, color: C.neg, marginBottom: 8 }}>{tr("Erst die Waage wieder ins Gleichgewicht bringen – oder mit „zurück“ den letzten Zug zurücknehmen.", "First balance the scale again – or take back the last move with “undo”.")}</div>}
               <div className="flex items-center gap-2" style={{ flexWrap: "wrap", marginBottom: 8 }}>
-                <span style={{ fontFamily: MONO, fontSize: 12 }}>Anzahl</span>
+                <span style={{ fontFamily: MONO, fontSize: 12 }}>{tr("Anzahl", "Amount")}</span>
                 <span className="flex items-center" style={{ gap: 2 }}>
-                  <button style={btn({ padding: "4px 7px" })} aria-label="Anzahl verringern" onClick={() => setAmount(String(Math.max(1, amt - 1)))}><Minus size={12} /></button>
+                  <button style={btn({ padding: "4px 7px" })} aria-label={tr("Anzahl verringern", "Decrease amount")} onClick={() => setAmount(String(Math.max(1, amt - 1)))}><Minus size={12} /></button>
                   <input type="number" min={1} max={99} value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     onBlur={() => setAmount(String(amt))}
-                    aria-label="Anzahl der Teile je Umformung"
+                    aria-label={tr("Anzahl der Teile je Umformung", "Number of pieces per step")}
                     style={{ width: 48, textAlign: "center", fontFamily: MONO, fontSize: 13, padding: "4px 4px", border: `1px solid ${C.ink2}`, borderRadius: 6 }} />
-                  <button style={btn({ padding: "4px 7px" })} aria-label="Anzahl erhöhen" onClick={() => setAmount(String(Math.min(99, amt + 1)))}><Plus size={12} /></button>
+                  <button style={btn({ padding: "4px 7px" })} aria-label={tr("Anzahl erhöhen", "Increase amount")} onClick={() => setAmount(String(Math.min(99, amt + 1)))}><Plus size={12} /></button>
                 </span>
                 {[{ it: "k", lbl: ctx.unit }, { it: "x", lbl: ctx.xName }, ...(hasY ? [{ it: "y", lbl: ctx.yName }] : [])].map((b) => (
                   <span key={b.it} className="flex items-center gap-1">
-                    <button title={`${amt} ${b.lbl} auf beiden Seiten wegnehmen`} style={btn({ borderColor: C.neg, color: C.neg })} onClick={() => bothSides(activeId, b.it, -amt)}>− {b.lbl}</button>
-                    <button title={`${amt} ${b.lbl} auf beiden Seiten dazulegen`} style={btn({ borderColor: C.ok, color: C.ok })} onClick={() => bothSides(activeId, b.it, amt)}>+ {b.lbl}</button>
+                    <button title={tr(`${amt} ${b.lbl} auf beiden Seiten wegnehmen`, `take ${amt} ${b.lbl} away on both sides`)} style={btn({ borderColor: C.neg, color: C.neg })} onClick={() => bothSides(activeId, b.it, -amt)}>− {b.lbl}</button>
+                    <button title={tr(`${amt} ${b.lbl} auf beiden Seiten dazulegen`, `add ${amt} ${b.lbl} on both sides`)} style={btn({ borderColor: C.ok, color: C.ok })} onClick={() => bothSides(activeId, b.it, amt)}>+ {b.lbl}</button>
                   </span>
                 ))}
               </div>
               <div className="flex items-center gap-2" style={{ flexWrap: "wrap" }}>
-                <button style={btn()} onClick={() => startStage("div")}><Divide size={11} style={{ display: "inline" }} /> in {amtSplit} Haufen teilen</button>
-                <button style={btn()} onClick={() => startStage("mul")}><XIcon size={11} style={{ display: "inline" }} /> {amtSplit}-mal nebeneinander</button>
-                <button style={btn()} onClick={swapSides}><ArrowLeftRight size={11} style={{ display: "inline" }} /> Seiten tauschen</button>
+                <button style={btn()} onClick={() => startStage("div")}><Divide size={11} style={{ display: "inline" }} /> {tr(`in ${amtSplit} Haufen teilen`, `split into ${amtSplit} piles`)}</button>
+                <button style={btn()} onClick={() => startStage("mul")}><XIcon size={11} style={{ display: "inline" }} /> {tr(`${amtSplit}-mal nebeneinander`, `${amtSplit} times side by side`)}</button>
+                <button style={btn()} onClick={swapSides}><ArrowLeftRight size={11} style={{ display: "inline" }} /> {tr("Seiten tauschen", "Swap sides")}</button>
               </div>
               {scales.length >= 2 && partner && (
                 <div style={{ borderTop: `1px dashed ${C.grid}`, marginTop: 10, paddingTop: 10 }}>
-                  <div style={eyebrow}>Waage ({active.label}) verbinden mit</div>
+                  <div style={eyebrow}>{tr(`Waage (${active.label}) verbinden mit`, `Combine scale (${active.label}) with`)}</div>
                   <div className="flex items-center gap-2" style={{ flexWrap: "wrap" }}>
                     <select style={btn()} value={partner.id} onChange={(e) => setPartnerId(+e.target.value)}>
-                      {scales.filter((s) => s.id !== active.id).map((s) => <option key={s.id} value={s.id}>Waage ({s.label})</option>)}
+                      {scales.filter((s) => s.id !== active.id).map((s) => <option key={s.id} value={s.id}>{tr("Waage", "Scale")} ({s.label})</option>)}
                     </select>
-                    <button style={btn()} onClick={() => einsetzen(partner.id, active.id)}>({partner.label}) in ({active.label}) einsetzen</button>
-                    <button style={btn()} onClick={() => einsetzen(active.id, partner.id)}>({active.label}) in ({partner.label}) einsetzen</button>
-                    <button style={btn()} onClick={() => gleichsetzen(active.id, partner.id)}>gleichsetzen</button>
+                    <button style={btn()} onClick={() => einsetzen(partner.id, active.id)}>{tr(`(${partner.label}) in (${active.label}) einsetzen`, `substitute (${partner.label}) into (${active.label})`)}</button>
+                    <button style={btn()} onClick={() => einsetzen(active.id, partner.id)}>{tr(`(${active.label}) in (${partner.label}) einsetzen`, `substitute (${active.label}) into (${partner.label})`)}</button>
+                    <button style={btn()} onClick={() => gleichsetzen(active.id, partner.id)}>{tr("gleichsetzen", "equate")}</button>
                     <button style={btn()} onClick={() => addieren(active.id, partner.id, false)}>({active.label}) + ({partner.label})</button>
                     <button style={btn()} onClick={() => addieren(active.id, partner.id, true)}>({active.label}) − ({partner.label})</button>
                   </div>
@@ -1353,11 +1376,11 @@ ${logHTML}</body></html>`;
             </div>}
 
             <div style={{ ...card, marginTop: 10, display: phase === "bauen" || bare || (lp && !probieren) ? "none" : "block" }}>
-              <div style={eyebrow}>{lp ? "Ausprobieren" : "Lösung prüfen"}</div>
+              <div style={eyebrow}>{lp ? tr("Ausprobieren", "Try it out") : tr("Lösung prüfen", "Check solution")}</div>
               {probieren && <div style={{ fontSize: 12.5, color: C.ink2, marginBottom: 8 }}>
                 {probing
-                  ? "Probiermodus: die Waage wiegt mit deinem eingestellten Wert. Stimmt er, steht sie waagerecht."
-                  : "Die Waage steht waagerecht, weil die Gleichung gilt. Zum Ausprobieren den Regler bewegen."}
+                  ? tr("Probiermodus: die Waage wiegt mit deinem eingestellten Wert. Stimmt er, steht sie waagerecht.", "Try-out mode: the scale weighs with the value you set. If it’s right, the scale is level.")
+                  : tr("Die Waage steht waagerecht, weil die Gleichung gilt. Zum Ausprobieren den Regler bewegen.", "The scale is level because the equation holds. Move the slider to try things out.")}
               </div>}
               {probieren && [["x", xv, setXv, ctxKey === "algebra" ? C.x : C.sack], ...(hasY ? [["y", yv, setYv, C.y]] : [])].map(([sym, val, set, col]) => (
                 <div key={sym} className="flex items-center gap-3" style={{ marginBottom: 6 }}>
@@ -1367,21 +1390,21 @@ ${logHTML}</body></html>`;
                 </div>
               ))}
               {!lp && <div className="flex items-center gap-2" style={{ marginTop: 6, flexWrap: "wrap" }}>
-                <span style={{ fontFamily: MONO, fontSize: 12 }}>meine Lösung {ctx.sym.x} =</span>
+                <span style={{ fontFamily: MONO, fontSize: 12 }}>{tr("meine Lösung", "my solution")} {ctx.sym.x} =</span>
                 <input value={guessX} onChange={(e) => setGuessX(e.target.value)} style={{ width: 60, fontFamily: MONO, fontSize: 13, padding: "4px 6px", border: `1px solid ${C.ink2}`, borderRadius: 6 }} />
                 {hasY && <>
                   <span style={{ fontFamily: MONO, fontSize: 12 }}>{ctx.sym.y} =</span>
                   <input value={guessY} onChange={(e) => setGuessY(e.target.value)} style={{ width: 60, fontFamily: MONO, fontSize: 13, padding: "4px 6px", border: `1px solid ${C.ink2}`, borderRadius: 6 }} />
                 </>}
-                <button style={btn()} onClick={pruefen}><Check size={11} style={{ display: "inline" }} /> prüfen</button>
-                <button style={btn()} onClick={() => { if (loesung.x) setXv(fVal(loesung.x)); if (loesung.y) setYv(fVal(loesung.y)); setProbing(true); setZeigeLoesung(true); }}><Eye size={11} style={{ display: "inline" }} /> zeigen</button>
-                <button style={chip(probieren)} onClick={() => { if (probieren) setProbing(false); setProbieren(!probieren); }} title="Gewicht der Blöcke mit einem Regler einstellen">Ausprobieren</button>
-                {gefunden && <span style={{ fontFamily: MONO, fontSize: 12, color: C.ok }}>alle Waagen waagerecht</span>}
+                <button style={btn()} onClick={pruefen}><Check size={11} style={{ display: "inline" }} /> {tr("prüfen", "check")}</button>
+                <button style={btn()} onClick={() => { if (loesung.x) setXv(fVal(loesung.x)); if (loesung.y) setYv(fVal(loesung.y)); setProbing(true); setZeigeLoesung(true); }}><Eye size={11} style={{ display: "inline" }} /> {tr("zeigen", "show")}</button>
+                <button style={chip(probieren)} onClick={() => { if (probieren) setProbing(false); setProbieren(!probieren); }} title={tr("Gewicht der Blöcke mit einem Regler einstellen", "Set the weight of the blocks with a slider")}>{tr("Ausprobieren", "Try it out")}</button>
+                {gefunden && <span style={{ fontFamily: MONO, fontSize: 12, color: C.ok }}>{tr("alle Waagen waagerecht", "all scales level")}</span>}
               </div>}
               {!lp && !zeigeProt && zeigeLoesung && (
                 <div style={{ marginTop: 8, fontFamily: MONO, fontSize: 13 }}>
-                  Lösung: <strong>{loesung.text}</strong>
-                  {probe && loesung.x && probe.map((pr) => <div key={pr.i} style={{ fontSize: 12, color: C.ink2 }}>Probe {pr.eq}: {pr.l} = {pr.r} {pr.ok ? "✓" : "✗"}</div>)}
+                  {tr("Lösung", "Solution")}: <strong>{loesung.text}</strong>
+                  {probe && loesung.x && probe.map((pr) => <div key={pr.i} style={{ fontSize: 12, color: C.ink2 }}>{tr("Probe", "Check")} {pr.eq}: {pr.l} = {pr.r} {pr.ok ? "✓" : "✗"}</div>)}
                 </div>
               )}
             </div>
@@ -1392,7 +1415,7 @@ ${logHTML}</body></html>`;
             minWidth: presenting ? 0 : 290,
           }}>
             <div style={card}>
-              <div style={eyebrow}>{phase === "bauen" ? "Deine Gleichung entsteht" : "Symbolische Ebene"}</div>
+              <div style={eyebrow}>{phase === "bauen" ? tr("Deine Gleichung entsteht", "Your equation is taking shape") : tr("Symbolische Ebene", "Symbolic level")}</div>
               {scales.map((s) => (
                 <div key={s.id} style={{ marginBottom: 14 }}>
                   <div style={{ fontFamily: SERIF, fontWeight: 700, color: C.brassDark, fontSize: 15 * zP, marginBottom: 4 }}>({s.label})</div>
@@ -1432,7 +1455,7 @@ ${logHTML}</body></html>`;
                     return (
                       <div className="flex" data-ungleichung style={{ fontFamily: MONO, fontSize: 14 * zP, lineHeight: 1.8, color: C.neg }}>
                         <span style={{ flex: 1, whiteSpace: "nowrap" }}>{eqOf(s.L, s.R, ctx.sym).replace(" = ", ` ${rel} `)}</span>
-                        <span style={{ paddingLeft: 12, whiteSpace: "nowrap" }}>⚠ {dL && dR ? "ungleich verändert" : dL ? "nur links verändert" : "nur rechts verändert"}</span>
+                        <span style={{ paddingLeft: 12, whiteSpace: "nowrap" }}>⚠ {dL && dR ? tr("ungleich verändert", "changed unequally") : dL ? tr("nur links verändert", "left side only") : tr("nur rechts verändert", "right side only")}</span>
                       </div>
                     );
                   })()}
@@ -1440,18 +1463,18 @@ ${logHTML}</body></html>`;
               ))}
               {lp ? null : phase === "bauen"
                 ? <div style={{ borderTop: `1px solid ${C.grid}`, paddingTop: 8, fontSize: 13 }}>
-                  Sobald die Gleichung stimmt, auf „2 · Umformen“ tippen. Danach steht jede Äquivalenzumformung hier als eigene Zeile.
+                  {tr("Sobald die Gleichung stimmt, auf „2 · Umformen“ tippen. Danach steht jede Äquivalenzumformung hier als eigene Zeile.", "As soon as the equation is right, tap “2 · Transform”. After that, every equivalence transformation appears here on its own line.")}
                 </div>
                 : zeigeLoesung
                   ? <div style={{ borderTop: `1px solid ${C.grid}`, paddingTop: 8, fontFamily: MONO, fontSize: 13 * zP }}>
-                    Lösung: <strong>{loesung.text}</strong>
-                    <button style={btn({ padding: "2px 8px", marginLeft: 8 })} onClick={() => setZeigeLoesung(false)}>verbergen</button>
+                    {tr("Lösung", "Solution")}: <strong>{loesung.text}</strong>
+                    <button style={btn({ padding: "2px 8px", marginLeft: 8 })} onClick={() => setZeigeLoesung(false)}>{tr("verbergen", "hide")}</button>
                   </div>
                   : <div style={{ borderTop: `1px solid ${C.grid}`, paddingTop: 8 }}>
-                    <button style={btn()} onClick={() => setZeigeLoesung(true)}><Eye size={11} style={{ display: "inline" }} /> Lösung anzeigen</button>
+                    <button style={btn()} onClick={() => setZeigeLoesung(true)}><Eye size={11} style={{ display: "inline" }} /> {tr("Lösung anzeigen", "Show solution")}</button>
                   </div>}
               {!lp && phase === "umformen" && zeigeLoesung && probe && loesung.x && probe.map((p) => (
-                <div key={p.i} style={{ fontFamily: MONO, fontSize: 12 * zP, color: C.ink2 }}>Probe {p.eq}: {p.l} = {p.r} {p.ok ? "✓" : "✗"}</div>
+                <div key={p.i} style={{ fontFamily: MONO, fontSize: 12 * zP, color: C.ink2 }}>{tr("Probe", "Check")} {p.eq}: {p.l} = {p.r} {p.ok ? "✓" : "✗"}</div>
               ))}
             </div>
           </div>}

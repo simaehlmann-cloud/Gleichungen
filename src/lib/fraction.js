@@ -1,4 +1,6 @@
 /* Exakte Bruchrechnung und Termdarstellung */
+import { tr } from "./i18n.js";
+
 const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) { const t = b; b = a % b; a = t; } return a || 1; };
 const lcm = (a, b) => (a * b) / gcd(a, b);
 const F = (n, d = 1) => { if (d === 0) return { n: 0, d: 1 }; if (d < 0) { n = -n; d = -d; } const k = gcd(n, d); return { n: n / k, d: d / k }; };
@@ -43,16 +45,17 @@ function noteStr(n, sym = SYM) {
   if (n.text) return n.text;
   const s = n.kind === "k" ? "" : sym[n.kind];
   if (n.op === "add") { const a = Math.abs(n.n); return `${n.n < 0 ? "−" : "+"} ${a === 1 && s ? s : a + s}`; }
-  if (n.op === "mul") return `· ${n.n}${n.frei ? " (ohne Waage)" : ""}`;
-  if (n.op === "div") return `: ${n.n}${n.frei ? " (ohne Waage)" : ""}`;
+  const frei = n.frei ? tr(" (ohne Waage)", " (without scale)") : "";
+  if (n.op === "mul") return `· ${n.n}${frei}`;
+  if (n.op === "div") return `: ${n.n}${frei}`;
   if (n.op === "addm") {
     return ["x", "y", "k"].filter((k) => n.d[k]).map((k) => {
       const a = Math.abs(n.d[k]), s2 = k === "k" ? "" : sym[k];
       return `${n.d[k] < 0 ? "−" : "+"} ${a === 1 && s2 ? s2 : a + s2}`;
     }).join(" ");
   }
-  if (n.op === "swap") return "Seiten tauschen";
-  if (n.op === "one") return `nur ${n.side === "L" ? "links" : "rechts"} verändert`;
+  if (n.op === "swap") return tr("Seiten tauschen", "swap sides");
+  if (n.op === "one") return n.side === "L" ? tr("nur links verändert", "left side only") : tr("nur rechts verändert", "right side only");
   return "";
 }
 

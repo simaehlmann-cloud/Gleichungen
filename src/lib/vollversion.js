@@ -8,17 +8,18 @@
    startet; maßgeblich ist immer die von Apple signierte Transaktion. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Capacitor, registerPlugin } from "@capacitor/core";
+import { tr } from "./i18n.js";
 
 const PRODUKT = "de.schule.waagemodell.vollversion";
 const SPEICHER = "waagemodell-voll";
 
 const FUNKTIONEN = {
-  lernpfade: "Jeder Lernpfad ab Station 2",
-  praesentation: "Präsentationsmodus",
-  lgs: "Zwei Waagen (Gleichungssysteme)",
-  lehrkraft: "Arbeitsblätter und Stolperstellen",
-  kontext: "Sachkontexte Marktstand und Streichhölzer",
-  stil: "Realistische Waage (Laborwaage mit Zeiger)",
+  get lernpfade() { return tr("Jeder Lernpfad ab Station 2", "Every learning path from station 2 on"); },
+  get praesentation() { return tr("Präsentationsmodus", "Presentation mode"); },
+  get lgs() { return tr("Zwei Waagen (Gleichungssysteme)", "Two scales (systems of equations)"); },
+  get lehrkraft() { return tr("Arbeitsblätter und Stolperstellen", "Worksheets and stumbling blocks"); },
+  get kontext() { return tr("Sachkontexte Marktstand und Streichhölzer", "Real-life contexts: market stall and matchsticks"); },
+  get stil() { return tr("Realistische Waage (Laborwaage mit Zeiger)", "Realistic scale (lab balance with pointer)"); },
 };
 
 /* Tests können ein Ersatz-Plugin über window.__waageStore setzen. */
@@ -79,14 +80,14 @@ function useVollversion() {
     try {
       const r = await s.buy({ id: PRODUKT });
       const erg = r && r.result;
-      if (erg === "purchased") { setzen(true); setHinweis({ t: "Danke! Die Vollversion ist freigeschaltet.", ok: true }); }
-      else if (erg === "pending") setHinweis({ t: "Der Kauf wartet noch auf Bestätigung, etwa durch „Kaufen anfragen“ in der Familie. Die Vollversion schaltet sich dann von selbst frei.", ok: true });
-      else setHinweis({ t: "Kauf abgebrochen. Es wurde nichts berechnet.", ok: true });
+      if (erg === "purchased") { setzen(true); setHinweis({ t: tr("Danke! Die Vollversion ist freigeschaltet.", "Thank you! The full version is unlocked."), ok: true }); }
+      else if (erg === "pending") setHinweis({ t: tr("Der Kauf wartet noch auf Bestätigung, etwa durch „Kaufen anfragen“ in der Familie. Die Vollversion schaltet sich dann von selbst frei.", "The purchase is still waiting for approval, for example through Ask to Buy in Family Sharing. The full version will unlock by itself once it’s approved."), ok: true });
+      else setHinweis({ t: tr("Kauf abgebrochen. Es wurde nichts berechnet.", "Purchase cancelled. You have not been charged."), ok: true });
     } catch (e) {
       const text = String((e && e.message) || e);
       setHinweis(/product not found/i.test(text)
-        ? { t: "Der App Store kennt die Vollversion noch nicht. Das Produkt ist in App Store Connect noch nicht vollständig eingerichtet oder noch nicht freigegeben – bitte später noch einmal versuchen.", ok: false, code: "kein-produkt" }
-        : { t: `Der Kauf hat nicht geklappt: ${text}. Bitte später noch einmal versuchen.`, ok: false });
+        ? { t: tr("Der App Store kennt die Vollversion noch nicht. Das Produkt ist in App Store Connect noch nicht vollständig eingerichtet oder noch nicht freigegeben – bitte später noch einmal versuchen.", "The App Store doesn’t know the full version yet. The product isn’t fully set up or approved in App Store Connect yet – please try again later."), ok: false, code: "kein-produkt" }
+        : { t: tr(`Der Kauf hat nicht geklappt: ${text}. Bitte später noch einmal versuchen.`, `The purchase didn’t work: ${text}. Please try again later.`), ok: false });
     } finally { if (lebt.current) setBeschaeftigt(false); }
   }, [s, beschaeftigt, setzen]);
 
@@ -96,12 +97,12 @@ function useVollversion() {
     try {
       const r = (await s.restore({ id: PRODUKT })) || {};
       setzen(!!r.owned);
-      if (r.owned) setHinweis({ t: "Kauf wiederhergestellt. Die Vollversion ist freigeschaltet.", ok: true });
-      else if (r.cancelled) setHinweis({ t: "Anmeldung abgebrochen.", ok: true });
-      else if (r.error) setHinweis({ t: `Abgleich mit dem App Store nicht möglich: ${r.error}`, ok: false });
-      else setHinweis({ t: "Für diese Apple-ID ist kein Kauf der Vollversion hinterlegt.", ok: false });
+      if (r.owned) setHinweis({ t: tr("Kauf wiederhergestellt. Die Vollversion ist freigeschaltet.", "Purchase restored. The full version is unlocked."), ok: true });
+      else if (r.cancelled) setHinweis({ t: tr("Anmeldung abgebrochen.", "Sign-in cancelled."), ok: true });
+      else if (r.error) setHinweis({ t: tr(`Abgleich mit dem App Store nicht möglich: ${r.error}`, `Couldn’t check with the App Store: ${r.error}`), ok: false });
+      else setHinweis({ t: tr("Für diese Apple-ID ist kein Kauf der Vollversion hinterlegt.", "No full-version purchase was found for this Apple Account."), ok: false });
     } catch (e) {
-      setHinweis({ t: `Abgleich mit dem App Store nicht möglich: ${String((e && e.message) || e)}`, ok: false });
+      setHinweis({ t: tr(`Abgleich mit dem App Store nicht möglich: ${String((e && e.message) || e)}`, `Couldn’t check with the App Store: ${String((e && e.message) || e)}`), ok: false });
     } finally { if (lebt.current) setBeschaeftigt(false); }
   }, [s, beschaeftigt, setzen]);
 
