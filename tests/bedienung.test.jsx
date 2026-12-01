@@ -52,8 +52,8 @@ export default function (t) {
   t("Bündel statt Einzelteile", document.querySelectorAll('[data-bundle="10"]').length === 4);
   const buendel = document.querySelector('[data-bundle="10"]');
   taste(buendel, "Enter");
-  t("Bündel nimmt zehn weg (einseitig: Ungleichung)", txt().includes("x + 12 < 25"));
+  t("Tippen auf ein Bündel nimmt eine Kugel heraus (einseitig: Ungleichung)", txt().includes("x + 21 < 25"));
   taste(document.querySelector('[data-drop="pan:1:R"] [data-bundle="10"]'), "Enter");
-  t("Bündel rechts gleicht aus", txt().includes("x + 12 = 15") && txt().includes("− 10"));
+  t("Bündel rechts gleicht aus", txt().includes("x + 21 = 24") && txt().includes("− 1"));
   t("keine Konsolenfehler", fehler.length === 0);
 }
