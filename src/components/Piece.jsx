@@ -118,7 +118,7 @@ function pieces(count, kind, ctx, z, onDown, opts = {}) {
   const neg = v < 0, abs = fAbs(count);
   const down = onDown ? (e) => onDown(e, neg ? -1 : 1, 1) : undefined;
   const act1 = opts.onActivate ? () => opts.onActivate(kind, neg ? -1 : 1, 1) : undefined;
-  const act10 = opts.onActivate ? () => opts.onActivate(kind, neg ? -1 : 1, 10) : undefined;
+  const act10 = act1; /* Tippen/Enter auf ein Bündel nimmt eine Kugel heraus, Ziehen das ganze Bündel */
   if (!isInt(abs)) return [<Piece key={kind + "f"} kind={kind} neg={neg} ctx={ctx} z={z} onHover={opts.onHover}
     deco={{ glow: opts.glow }} label={fStr(abs) + (kind === "k" ? "" : ctx.sym[kind])} onPointerDown={down} />];
   const n = abs.n;
@@ -127,7 +127,7 @@ function pieces(count, kind, ctx, z, onDown, opts = {}) {
     const downB = onDown ? (e) => onDown(e, neg ? -1 : 1, 10) : undefined;
     for (let b = 0; b < bundles; b++) {
       out.push(<Bundle key={kind + "b" + b} kind={kind} neg={neg} ctx={ctx} z={z} onPointerDown={downB} onActivate={act10}
-        title={tr("Zehnerbündel – nimmt 10 auf einmal weg", "Bundle of ten – takes 10 away at once")} />);
+        title={tr("Zehnerbündel – ziehen bewegt 10, tippen nimmt eine Kugel heraus", "Bundle of ten – drag to move 10, tap to take out one ball")} />);
     }
     for (let i = 0; i < rest; i++) {
       out.push(<Piece key={kind + "r" + i} kind={kind} neg={neg} ctx={ctx} z={z} onPointerDown={down} onActivate={act1}
