@@ -21,7 +21,7 @@ import { Piece } from "./components/Piece.jsx";
 import { Waage } from "./components/Waage.jsx";
 import { Startseite, Ueber, Rechtliches } from "./components/Startseite.jsx";
 import { LernpfadUebersicht, LernpfadLeiste } from "./components/Lernpfad.jsx";
-import { STATIONEN, bewerte, pruefeVorstufe, loesungsText } from "./lib/lernpfade.js";
+import { STATIONEN, bewerte, pruefeVorstufe, loesungsText, zahl } from "./lib/lernpfade.js";
 import * as Fortschritt from "./lib/fortschritt.js";
 import { tr, useSprache, locale } from "./lib/i18n.js";
 
@@ -86,6 +86,8 @@ export default function WaagemodellApp() {
   const [waageHilfe, setWaageHilfe] = useState(false);
   const lpStation = lp ? STATIONEN[lp.stationId] : null;
   const waageVerdeckt = !!(lpStation && lpStation.waage === "aus" && !waageHilfe);
+  /* Probierstationen: nur Regler und Probe – Umformen kommt erst ab der nächsten Station */
+  const nurProbieren = !!(lpStation && lpStation.probieren);
   const [stil, setStil] = useState(stilLaden);
   const [panel, setPanel] = useState(null);
   /* Rechte Spalte (Rechenweg) – anfangs aus, damit die Arbeitsfläche ruhig bleibt. */
@@ -281,7 +283,9 @@ export default function WaagemodellApp() {
     animatePan(id, kind, [[fVal(s.L[kind]), fVal(L[kind])], [fVal(s.R[kind]), fVal(R[kind])]]);
     const wort = kind === "k" ? (Math.abs(n) === 1 ? `${ctx.nomen.k.ein} ${ctx.nomen.k.sg}` : `${Math.abs(n)} ${ctx.nomen.k.pl}`) : `${Math.abs(n)}× ${kind === "x" ? ctx.xName : ctx.yName}`;
     commit(scales.map((v) => (v.id === id ? withStep(v, L, R, { op: "add", kind, n }) : v)),
-      { t: n < 0 ? tr(`Auf beiden Seiten ${wort} weggenommen – das Gleichgewicht bleibt.`, `Took ${wort} away on both sides – the scale stays balanced.`)
+      probing ? { t: n < 0 ? tr(`Auf beiden Seiten ${wort} weggenommen – die Waage bleibt, wie sie war.`, `Took ${wort} away on both sides – the scale stays as it was.`)
+        : tr(`Auf beiden Seiten ${wort} dazugelegt – die Waage bleibt, wie sie war.`, `Added ${wort} on both sides – the scale stays as it was.`), ok: true }
+      : { t: n < 0 ? tr(`Auf beiden Seiten ${wort} weggenommen – das Gleichgewicht bleibt.`, `Took ${wort} away on both sides – the scale stays balanced.`)
         : tr(`Auf beiden Seiten ${wort} dazugelegt – das Gleichgewicht bleibt.`, `Added ${wort} on both sides – the scale stays balanced.`), ok: true });
   };
   const oneSide = (id, side, kind, n) => {
@@ -295,9 +299,11 @@ export default function WaagemodellApp() {
     setScales(scales.map((v) => (v.id === id ? r.scale : v)));
     setStage(null);
     if (r.art === "aequivalent") {
-      setMsg({ t: tr(`Wieder im Gleichgewicht: auf beiden Seiten ${noteStr(r.note, ctx.sym)}. Das ist eine Äquivalenzumformung.`, `Balanced again: ${noteStr(r.note, ctx.sym)} on both sides. That is an equivalence transformation.`), ok: true });
+      setMsg({ t: probing
+        ? tr(`Auf beiden Seiten ${noteStr(r.note, ctx.sym)}: Die Waage steht wieder wie vor der Umformung. Das ist eine Äquivalenzumformung.`, `${noteStr(r.note, ctx.sym)} on both sides: the scale is back to how it was before. That is an equivalence transformation.`)
+        : tr(`Wieder im Gleichgewicht: auf beiden Seiten ${noteStr(r.note, ctx.sym)}. Das ist eine Äquivalenzumformung.`, `Balanced again: ${noteStr(r.note, ctx.sym)} on both sides. That is an equivalence transformation.`), ok: true });
     } else if (r.art === "zurueck") {
-      setMsg({ t: tr("Wieder wie vorher – die Waage ist im Gleichgewicht.", "Back to how it was – the scale is balanced."), ok: true });
+      setMsg({ t: probing ? tr("Wieder wie vorher.", "Back to how it was.") : tr("Wieder wie vorher – die Waage ist im Gleichgewicht.", "Back to how it was – the scale is balanced."), ok: true });
     } else {
       const sol = solNums || { x: xv, y: yv };
       const waagerecht = relation(r.scale.L, r.scale.R, sol.x, sol.y) === "=";
@@ -341,6 +347,7 @@ export default function WaagemodellApp() {
   const [hot, setHot] = useState(null);
   const startDrag = (e, kind, from, sign = 1, menge = 1) => {
     e.preventDefault(); e.stopPropagation();
+    if (nurProbieren) return;
     dragRef.current = { kind, from, sign, menge, x0: e.clientX, y0: e.clientY, moved: false };
     setDragView({ kind, sign, menge, from, x: e.clientX, y: e.clientY });
   };
@@ -370,12 +377,14 @@ export default function WaagemodellApp() {
   }, [dragView, scales, coupled, anti, activeId, ctxKey, phase, stage]);
 
   const pieceActivate = (kind, from) => {
+    if (nurProbieren) return;
     const m = from.menge || 1;
     if (phase === "bauen") buildDrop(from.scaleId, from.side, kind, -from.sign * m);
     else if (coupled) bothSides(from.scaleId, kind, -from.sign * m);
     else oneSide(from.scaleId, from.side, kind, -from.sign * m);
   };
   const trayActivate = (kind, sign) => {
+    if (nurProbieren) return;
     if (phase === "bauen") buildDrop(activeId, activeSide, kind, sign);
     else if (coupled) bothSides(activeId, kind, sign);
     else oneSide(activeId, activeSide, kind, sign);
@@ -628,6 +637,14 @@ export default function WaagemodellApp() {
        „zurück“ zurückgenommen oder geschlossen wurde, zählt damit auch nicht mehr. */
     const benutzt = new Set(scales.map((sc) => sc.via).filter(Boolean));
     const r = bewerte(lp.aufgabe, antwort, lpStation, benutzt);
+    /* Probierstationen: Die Waage wiegt mit der eingetragenen Zahl – das ist die
+       Probe an der Waage. Richtig → waagerecht, falsch → sie neigt sich. */
+    if (lpStation.probieren && !r.leer && !antwort.art) {
+      const px = zahl(antwort.x), py = zahl(antwort.y);
+      if (px) setXv(fVal(px));
+      if (py && (lp.aufgabe.art === "lgs" || lp.aufgabe.art === "paar")) setYv(fVal(py));
+      setProbing(true);
+    }
     if (r.leer) { setLp({ ...lp, meldung: { t: r.text, ok: false } }); return; }
     if (!r.ok) {
       setLp({ ...lp, versucht: true, meldung: { t: r.text, ok: false } });
@@ -652,6 +669,9 @@ export default function WaagemodellApp() {
       setLp({ ...lp, stufe: "loesen", gezeigt: true, versucht: false, meldung: { t: tr(`So lautet die Gleichung: ${lp.aufgabe.gl.map((g) => eqOf(g.L, g.R)).join("  und  ")}. Diese Aufgabe zählt nicht mit – löse sie trotzdem zu Ende.`, `This is the equation: ${lp.aufgabe.gl.map((g) => eqOf(g.L, g.R)).join("  and  ")}. This task doesn’t count – but solve it to the end anyway.`), ok: true } });
       return;
     }
+    /* Probierstationen: Regler auf die Lösung stellen, damit die Waage waagerecht steht */
+    const l = lp.aufgabe.loesung;
+    if (lpStation.probieren && l.art === "eine") { setXv(fVal(l.x)); if (l.y) setYv(fVal(l.y)); setProbing(true); }
     setLp({ ...lp, gezeigt: true, erledigt: true, meldung: { t: tr(`Lösung: ${loesungsText(lp.aufgabe)}. Diese Aufgabe zählt nicht mit. Vollzieh den Weg an der Waage nach und mach dann mit der nächsten Aufgabe weiter.`, `Solution: ${loesungsText(lp.aufgabe)}. This task doesn’t count. Retrace the steps on the scale, then go on to the next task.`), ok: true } });
   };
   const lpZuruecksetzen = (pfadId) => setLpStand(Fortschritt.zuruecksetzen(pfadId));
@@ -1245,7 +1265,7 @@ ${logHTML}</body></html>`;
 
             {/* Die Kiste: hier liegen die Teile. Herausziehen legt dazu, hineinlegen nimmt weg. */}
             <div data-drop="tray" style={{
-              ...kisteStil, marginTop: 10, display: bare || waageVerdeckt ? "none" : "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
+              ...kisteStil, marginTop: 10, display: bare || waageVerdeckt || nurProbieren ? "none" : "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
               outline: hot === "tray" ? `3px dashed ${kisteStil.color}` : "none",
             }}>
               <span style={{ fontFamily: kisteStil.fontFamily, fontWeight: 800, fontSize: 15, letterSpacing: ".04em" }}>{tr("Kiste", "Box")}</span>
@@ -1266,7 +1286,7 @@ ${logHTML}</body></html>`;
               )}
             </div>
 
-            {rechtsJetzt && active.prot.length > 1 && !bare && zeigeWaage && (
+            {rechtsJetzt && active.prot.length > 1 && !bare && zeigeWaage && !nurProbieren && (
               <div style={{ ...card, marginTop: 10 }}>
                 <div style={eyebrow}>{tr(`Schritte — Waage (${active.label})`, `Steps — scale (${active.label})`)}</div>
                 <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }}>
@@ -1332,7 +1352,7 @@ ${logHTML}</body></html>`;
             )}
 
             {/* Zone C: Umformungsleiste – jede Taste ist genau eine Äquivalenzumformung */}
-            {phase === "umformen" && <div style={{ ...card, marginTop: 10, opacity: offen ? 0.5 : 1 }}>
+            {phase === "umformen" && !nurProbieren && <div style={{ ...card, marginTop: 10, opacity: offen ? 0.5 : 1 }}>
               <div style={eyebrow}>{tr("Auf beiden Seiten zugleich", "On both sides at once")}{scales.length > 1 ? tr(` — Waage (${active.label})`, ` — scale (${active.label})`) : ""}</div>
               {offen && <div style={{ fontSize: 13, color: C.neg, marginBottom: 8 }}>{tr("Erst die Waage wieder ins Gleichgewicht bringen – oder mit „zurück“ den letzten Zug zurücknehmen.", "First balance the scale again – or take back the last move with “undo”.")}</div>}
               <div className="flex items-center gap-2" style={{ flexWrap: "wrap", marginBottom: 8 }}>
