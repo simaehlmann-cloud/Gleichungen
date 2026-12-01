@@ -103,6 +103,12 @@ jobs:
           setze CFBundleDisplayName "$APP_NAME" string
           # Keine eigene Verschlüsselung – sonst fragt App Store Connect bei jedem Upload nach.
           setze ITSAppUsesNonExemptEncryption false bool
+          # Zweisprachig (Deutsch/Englisch): Ohne diese Angabe kennt iOS nur die
+          # Template-Sprache (Englisch), und die WebView meldet auf deutschen Geräten
+          # ggf. Englisch. Rückfallsprache für alle übrigen Geräte bleibt Englisch.
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleLocalizations" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations array" \
+            -c "Add :CFBundleLocalizations:0 string de" -c "Add :CFBundleLocalizations:1 string en" "$PLIST"
           # Das Template verlangt noch armv7; alle unterstützten Geräte sind arm64.
           /usr/libexec/PlistBuddy -c "Set :UIRequiredDeviceCapabilities:0 arm64" "$PLIST"
 
