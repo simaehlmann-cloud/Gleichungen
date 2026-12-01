@@ -225,12 +225,12 @@ const PFADE = [
           merk: ["Eine Gleichung besteht aus zwei Termen mit einem Gleichheitszeichen dazwischen. Eine Zahl ist eine Lösung, wenn beim Einsetzen links und rechts dasselbe herauskommt.",
             "Mit dem Regler stellst du ein, wie schwer ein x-Block ist. Steht die Waage waagerecht, hast du die Lösung gefunden."],
           beispiel: [["2x + 3 = 11", "x = 3?  2·3 + 3 = 9 ≠ 11"], ["2x + 3 = 11", "x = 4?  2·4 + 3 = 11 ✓"], ["x = 4", "Lösung"]],
-          tipps: ["Bewege den Regler für x unten auf der Seite. Wann steht die Waage waagerecht?", "Setz deine Zahl für x ein und rechne beide Seiten aus. Sind sie gleich?"] },
+          tipps: ["Bewege den Regler für x unter der Waage. Wann steht die Waage waagerecht?", "Setz deine Zahl für x ein und rechne beide Seiten aus. Sind sie gleich?"] },
         en: { titel: "Solving equations by trial and error", kurz: "Find the solution and check it",
           merk: ["An equation is made of two terms with an equals sign between them. A number is a solution if both sides give the same result when you put it in.",
             "Use the slider to set how heavy an x-block is. When the scale is level, you have found the solution."],
           beispiel: [["2x + 3 = 11", "x = 3?  2·3 + 3 = 9 ≠ 11"], ["2x + 3 = 11", "x = 4?  2·4 + 3 = 11 ✓"], ["x = 4", "solution"]],
-          tipps: ["Move the slider for x at the bottom of the page. When is the scale level?", "Put your number in for x and work out both sides. Are they equal?"] } },
+          tipps: ["Move the slider for x below the scale. When is the scale level?", "Put your number in for x and work out both sides. Are they equal?"] } },
       { id: "gl-2", gen: gPlus,
         de: { titel: "Mit der Waage: auf beiden Seiten wegnehmen", kurz: "x + a = b",
           merk: ["Eine Gleichung ist wie eine Waage im Gleichgewicht. Nimmst du auf beiden Seiten dasselbe weg, bleibt sie im Gleichgewicht.",
@@ -509,7 +509,7 @@ function bewerte(auf, antwort, station = {}, verwendet = new Set()) {
   if (auf.art === "paar") {
     const x = zahl(antwort.x), y = zahl(antwort.y);
     if (x === null || y === null) return { ok: false, leer: true, text: tr("Trag für x und für y eine Zahl ein.", "Enter a number for x and for y.") };
-    if (x === undefined || y === undefined) return { ok: false, leer: true, text: "Das kann ich nicht als Zahl lesen. Erlaubt sind zum Beispiel 3, −2, 1,5 oder 3/2." };
+    if (x === undefined || y === undefined) return { ok: false, leer: true, text: tr("Das kann ich nicht als Zahl lesen. Erlaubt sind zum Beispiel 3, −2, 1,5 oder 3/2.", "I can’t read that as a number. You can use, for example, 3, −2, 1.5 or 3/2.") };
     const g = auf.gl[0];
     return fEq(wert(g.L, x, y), wert(g.R, x, y))
       ? { ok: true, text: tr(`Richtig: Mit x = ${fStr(x)} und y = ${fStr(y)} ist die Gleichung erfüllt.`, `Correct: x = ${fStr(x)} and y = ${fStr(y)} satisfy the equation.`) }
@@ -524,7 +524,7 @@ function bewerte(auf, antwort, station = {}, verwendet = new Set()) {
 
   const x = zahl(antwort.x), y = auf.art === "lgs" ? zahl(antwort.y) : F(0);
   if (x === null || y === null) return { ok: false, leer: true, text: auf.art === "lgs" ? tr("Trag deine Lösung für x und y ein.", "Enter your solution for x and y.") : tr("Trag deine Lösung für x ein.", "Enter your solution for x.") };
-  if (x === undefined || y === undefined) return { ok: false, leer: true, text: "Das kann ich nicht als Zahl lesen. Erlaubt sind zum Beispiel 3, −2, 1,5 oder 3/2." };
+  if (x === undefined || y === undefined) return { ok: false, leer: true, text: tr("Das kann ich nicht als Zahl lesen. Erlaubt sind zum Beispiel 3, −2, 1,5 oder 3/2.", "I can’t read that as a number. You can use, for example, 3, −2, 1.5 or 3/2.") };
   if (l.art !== "eine") {
     return { ok: false, text: station.sonder
       ? tr("Setz deine Zahl in die Gleichung ein. Fallen beim Umformen alle Variablen weg? Dann wähle unten „keine Lösung“ oder „unendlich viele“.", "Put your number into the equation. Do all the variables disappear when you transform? Then choose “no solution” or “infinitely many” below.")
