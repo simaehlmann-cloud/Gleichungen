@@ -11,6 +11,8 @@ import {
   F, fAdd, fSub, fMul, fDiv, fVal, fZero, fAbs, fStr, isInt,
   KIND, P, panAdd, panScale, panVal, panEmpty, termParts, eqOf, noteStr,
 } from "./lib/fraction.js";
+import { series, worksheetPDF } from "./lib/worksheet.js";
+import { decodeState } from "./lib/stateCodec.js";
 import { parseEquation } from "./lib/parser.js";
 import { representable, repairSteps, levelValues, mkScale, withStep, resetUid, einseitig, relation, panSub } from "./lib/model.js";
 import { MELDUNGEN, CONTEXTS, sachtext } from "./lib/texts.js";
@@ -755,6 +757,23 @@ ${logHTML}</body></html>`;
     } catch (e) { setSheet(html); setMsg({ t: tr("Download nicht möglich – der Quelltext steht unten zum Kopieren.", "Download not possible – the source is below to copy."), ok: false }); }
   };
 
+  const exportSeries = async (level) => {
+    try {
+      const pdf = worksheetPDF(series(level, 8), lang);
+      const file = new File([pdf], "waagemodell.pdf", { type: "application/pdf" });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] });
+      } else {
+        const url = URL.createObjectURL(file);
+        const a = document.createElement("a"); a.href = url; a.download = file.name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
+    } catch (e) {
+      if (e.name !== "AbortError") setMsg({ t: tr("PDF konnte nicht erstellt oder geteilt werden.", "PDF could not be created or shared."), ok: false });
+    }
+  };
+
   /* ---- Zustand in der Adresszeile ---- */
   const codeF = (f) => (f.d === 1 ? String(f.n) : `${f.n}/${f.d}`);
   const codePan = (p) => KIND.map((k) => codeF(p[k])).join(",");
@@ -768,37 +787,9 @@ ${logHTML}</body></html>`;
     if (n.op === "one") return `o${n.side}`;
     return "";
   };
-  const parseF = (t) => (t.includes("/") ? F(Number(t.split("/")[0]), Number(t.split("/")[1])) : F(Number(t)));
-  const parsePan = (t) => { const teile = t.split(",").map(parseF); const o = {}; KIND.forEach((k, i) => { o[k] = teile[i] || F(0); }); return o; };
-  const parseNote = (t) => {
-    if (!t) return null;
-    if (t[0] === "a") return { op: "add", kind: t[1], n: Number(t.slice(2)) };
-    if (t[0] === "m") return { op: "mul", n: Number(t.slice(1)) };
-    if (t[0] === "d") return { op: "div", n: Number(t.slice(1).replace("f", "")), frei: t.endsWith("f") };
-    if (t[0] === "s") return { op: "swap" };
-    if (t[0] === "A") { const [x, y, k] = t.slice(1).split(",").map(Number); return { op: "addm", d: { x, y, k } }; }
-    if (t[0] === "o") return { op: "one", side: t[1] };
-    return null;
-  };
   const codeState = () => {
     const teile = scales.map((sc) => sc.label + "!" + sc.prot.map((r) => `${codePan(r.L)}:${codePan(r.R)}${r.note ? "*" + codeNote(r.note) + (r.bad ? "!" : "") : ""}`).join(";"));
     return [mode, phase, ctxKey, task.length, teile.join("~")].join("|");
-  };
-  const decodeState = (t) => {
-    const [m, ph, c, tl, rest] = t.split("|");
-    resetUid();
-    const sc = rest.split("~").map((blk) => {
-      const [label, steps] = blk.split("!");
-      const prot = steps.split(";").map((st) => {
-        const [pans, note] = st.split("*");
-        const [l, r] = pans.split(":");
-        const bad = note ? note.endsWith("!") : false;
-        return { L: parsePan(l), R: parsePan(r), note: parseNote(bad ? note.slice(0, -1) : note), bad };
-      });
-      const letzte = prot[prot.length - 1];
-      return { ...mkScale(label, letzte.L, letzte.R), prot };
-    });
-    return { mode: m, phase: ph, ctxKey: c, taskLen: Number(tl), scales: sc };
   };
   useEffect(() => {
     if (typeof window === "undefined" || !window.history.replaceState) return;
@@ -808,7 +799,8 @@ ${logHTML}</body></html>`;
       q.delete("eq"); q.delete("eq2"); q.delete("ctx");
       /* Lernpfad-Aufgaben nicht in die Adresszeile: ein Neuladen würde sie sonst
          im freien Arbeiten mit „Lösung anzeigen“ wiederherstellen. */
-      if (lp) q.delete("st"); else q.set("st", codeState());
+      const encoded = lp ? "" : codeState();
+      if (!encoded || encoded.length > 250000) q.delete("st"); else q.set("st", encoded);
       window.history.replaceState(window.history.state || { waage: 1 }, "", `${window.location.pathname}?${q.toString()}`);
     } catch (e) { /* Adresszeile nicht änderbar */ }
   }, [scales, phase, mode, ctxKey, task, lp]);
@@ -821,7 +813,7 @@ ${logHTML}</body></html>`;
     if (basis[1]) q.set("eq2", eqOf(basis[1].L, basis[1].R));
     if (ctxKey !== "algebra") q.set("ctx", ctxKey);
     const loc = typeof window !== "undefined" ? window.location : { origin: "", pathname: "" };
-    return `${loc.origin}${loc.pathname}?${q.toString()}`;
+    return `${loc.protocol === "capacitor:" || loc.origin === "null" ? "https://simaehlmann-cloud.github.io/Gleichungen/" : loc.origin + loc.pathname}?${q.toString()}`;
   };
   const teilen = () => {
     const url = linkFor();
@@ -843,7 +835,7 @@ ${logHTML}</body></html>`;
       if (st) {
         const d = decodeState(st);
         setScales(d.scales); setMode(d.mode); setPhase(d.phase);
-        if (CONTEXTS[d.ctxKey]) setCtxKey(d.ctxKey);
+        if (Object.hasOwn(CONTEXTS, d.ctxKey)) setCtxKey(d.ctxKey);
         setTask(d.taskLen ? d.scales.slice(0, d.taskLen).map((sc) => ({ L: sc.prot[0].L, R: sc.prot[0].R })) : []);
         setActiveId(d.scales[0].id); setPast([]);
         setMsg({ t: tr("Stand aus der Adresszeile wiederhergestellt.", "Restored your work from the address bar."), ok: true });
@@ -851,7 +843,7 @@ ${logHTML}</body></html>`;
         return;
       }
       const e1 = q.get("eq"), e2 = q.get("eq2"), c = q.get("ctx");
-      if (c && CONTEXTS[c]) setCtxKey(c);
+      if (c && Object.hasOwn(CONTEXTS, c)) setCtxKey(c);
       wiederhergestellt.current = true;
       if (!e1) return;
       const parsed = (e2 ? [e1, e2] : [e1]).map(parseEquation);
@@ -1183,6 +1175,10 @@ ${logHTML}</body></html>`;
                 title={tr("Fragend regt zum Nachdenken an, direkt sagt sofort, was zu tun ist", "Questioning makes students think, direct says straight away what to do")}>
                 {tr("Hinweise", "Hints")}: {hintStyle === "frage" ? tr("fragend", "questioning") : tr("direkt", "direct")}
               </button>
+            </div>
+            <div className="flex flex-wrap gap-2" style={{ marginTop: 10 }}>
+              <span>{tr("PDF-Aufgabenserie (8 Aufgaben + Lösungsblatt)", "PDF exercise set (8 tasks + answer sheet)")}</span>
+              {LEVELS.map(l => <button key={l.id} style={btn()} onClick={() => exportSeries(l.id)}>{l.name}</button>)}
             </div>
             {sheet && <textarea readOnly value={sheet} onFocus={(e) => e.target.select()} style={{ width: "100%", height: 120, marginTop: 8, fontFamily: MONO, fontSize: 11, padding: 8, border: `1px solid ${C.grid}`, borderRadius: 6 }} />}
           </div>

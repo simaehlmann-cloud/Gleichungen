@@ -76,3 +76,12 @@ input, select, textarea { font: inherit; color: inherit; background: #fff; }
 .start-fuss__link:hover, .start-fuss__link.ist-offen { color: #22312B; text-decoration-color: currentColor; }
 
 @media (prefers-reduced-motion: reduce) { .start-block { transition: none; } .start-block:hover, .start-block:active { transform: none; } }
+
+/* Tastaturfokus und kleine Touch-Bildschirme */
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 3px solid #2C5F8A; outline-offset: 3px; }
+@media (pointer: coarse) {
+  button:not([data-piece]) { min-height: 44px; }
+  input, select, textarea { font-size: 16px !important; }
+}
+@media (max-width: 340px) { .start-bloecke { grid-template-columns: minmax(0, 1fr); } .start-block { min-width: 0; } }
+@media print { body { background: white; } }
