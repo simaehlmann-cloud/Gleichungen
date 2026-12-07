@@ -11,7 +11,9 @@ import {
   F, fAdd, fSub, fMul, fDiv, fVal, fZero, fAbs, fStr, isInt,
   KIND, P, panAdd, panScale, panVal, panEmpty, termParts, eqOf, noteStr,
 } from "./lib/fraction.js";
-import { series, worksheetPDF } from "./lib/worksheet.js";
+import { Capacitor } from "@capacitor/core";
+import { exportPDF, exitAndroid } from "./lib/exportPDF.js";
+import { series, worksheetPDF, pdfPages } from "./lib/worksheet.js";
 import { decodeState } from "./lib/stateCodec.js";
 import { parseEquation } from "./lib/parser.js";
 import { representable, repairSteps, levelValues, mkScale, withStep, resetUid, einseitig, relation, panSub } from "./lib/model.js";
@@ -743,36 +745,34 @@ ${leer ? "" : (probe || []).map((p) => `<p class="meta">${tr("Probe", "Check")} 
 ${kalkuel ? `<p class="meta">${tr("Teile des Rechenwegs entstanden im Kalk\u00fclmodus, also ohne die Grenzen des Waagemodells.", "Parts of the working were done in symbolic mode, i.e. without the limits of the balance model.")}</p>` : ""}
 ${logHTML}</body></html>`;
   };
-  const download = (leer, mitLog) => {
-    const html = sheetHTML(leer, mitLog);
+  const exportBusy = useRef(false);
+  const sendPDF = async (makePDF) => {
+    if (exportBusy.current) return;
+    exportBusy.current = true;
+    setSheet(null);
     try {
-      if (typeof URL === "undefined" || !URL.createObjectURL) throw new Error("kein Download");
-      const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-      const a = document.createElement("a");
-      a.href = url; a.download = tr(`waagemodell-arbeitsblatt${leer ? "-leer" : ""}.html`, `waagemodell-worksheet${leer ? "-blank" : ""}.html`);
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-      setSheet(html);
-      setMsg({ t: tr("Arbeitsblatt heruntergeladen. Falls der Browser das blockiert, steht der Quelltext unten zum Kopieren.", "Worksheet downloaded. If the browser blocks this, the source is below to copy."), ok: true });
-    } catch (e) { setSheet(html); setMsg({ t: tr("Download nicht möglich – der Quelltext steht unten zum Kopieren.", "Download not possible – the source is below to copy."), ok: false }); }
-  };
-
-  const exportSeries = async (level) => {
-    try {
-      const pdf = worksheetPDF(series(level, 8), lang);
-      const file = new File([pdf], "waagemodell.pdf", { type: "application/pdf" });
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file] });
-      } else {
-        const url = URL.createObjectURL(file);
-        const a = document.createElement("a"); a.href = url; a.download = file.name;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 10000);
-      }
+      const result = await exportPDF(makePDF());
+      setMsg({ t: result === "cancelled" ? tr("Export abgebrochen.", "Export cancelled.") : result === "requested" ? tr("PDF-Download angefordert.", "PDF download requested.") : tr("PDF an das Teilen-Menü übergeben.", "PDF handed to the share menu."), ok: true });
     } catch (e) {
-      if (e.name !== "AbortError") setMsg({ t: tr("PDF konnte nicht erstellt oder geteilt werden.", "PDF could not be created or shared."), ok: false });
-    }
+      if (e.name !== "AbortError") setMsg({ t: tr("PDF-Export fehlgeschlagen. Bitte erneut versuchen.", "PDF export failed. Please try again."), ok: false });
+    } finally { exportBusy.current = false; }
   };
+  const download = (leer, mitLog) => sendPDF(() => {
+    const lines = [tr("Waagemodell - Arbeitsblatt", "Balance scale - Worksheet"), "", tr("Aufgabe", "Task"), ...task.map(t => eqOf(t.L,t.R,ctx.sym)), ""];
+    if (leer) lines.push(tr("Dein Rechenweg", "Your working"), ...Array(8).fill("________________________________________"));
+    else {
+      for (const sc of scales) {
+        lines.push(tr("Waage", "Scale") + " " + sc.label);
+        for (const r of sc.prot) lines.push(eqOf(r.L,r.R,ctx.sym) + (r.note ? " | " + noteStr(r.note,ctx.sym) : ""));
+      }
+      lines.push("", tr("Loesung", "Solution") + ": " + loesung.text);
+      if (mitLog) for (const l of log) lines.push(l.eq + " - " + l.t);
+    }
+    const wrapped = lines.flatMap(line => String(line).match(/.{1,75}/gu) || [""]);
+    const pages = []; for (let i=0;i<wrapped.length;i+=36) pages.push(wrapped.slice(i,i+36));
+    return pdfPages(pages);
+  });
+  const exportSeries = level => sendPDF(() => worksheetPDF(series(level,8),lang));
 
   /* ---- Zustand in der Adresszeile ---- */
   const codeF = (f) => (f.d === 1 ? String(f.n) : `${f.n}/${f.d}`);
@@ -813,7 +813,7 @@ ${logHTML}</body></html>`;
     if (basis[1]) q.set("eq2", eqOf(basis[1].L, basis[1].R));
     if (ctxKey !== "algebra") q.set("ctx", ctxKey);
     const loc = typeof window !== "undefined" ? window.location : { origin: "", pathname: "" };
-    return `${loc.protocol === "capacitor:" || loc.origin === "null" ? "https://simaehlmann-cloud.github.io/Gleichungen/" : loc.origin + loc.pathname}?${q.toString()}`;
+    return `${Capacitor.isNativePlatform() || loc.origin === "null" ? "https://simaehlmann-cloud.github.io/Gleichungen/" : loc.origin + loc.pathname}?${q.toString()}`;
   };
   const teilen = () => {
     const url = linkFor();
@@ -867,6 +867,7 @@ ${logHTML}</body></html>`;
   const pastRef = useRef(past);
   useEffect(() => { undoRef.current = undo; pastRef.current = past; });
   useEffect(() => {
+    if (Capacitor.getPlatform() === "android") return;
     let armed = false;
     const arm = () => {
       try {
@@ -885,6 +886,23 @@ ${logHTML}</body></html>`;
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+  useEffect(() => {
+    if (Capacitor.getPlatform() !== "android") return;
+    const back = () => {
+      if (gesperrt) setGesperrt(null);
+      else if (presenting) setPresenting(false);
+      else if (sheet) setSheet(null);
+      else if (share) setShare(null);
+      else if (showTeacher) setShowTeacher(false);
+      else if (panel) setPanel(null);
+      else if (lp) lpUebersicht();
+      else if (seite === "lernpfade" && lpAuswahl) setLpAuswahl(null);
+      else if (seite !== "start") setSeite("start");
+      else if (window.confirm(tr("App verlassen?", "Leave the app?"))) exitAndroid().catch(() => {});
+    };
+    window.addEventListener("waage-native-back", back);
+    return () => window.removeEventListener("waage-native-back", back);
+  });
   useEffect(() => {
     const key = (e) => {
       const imFeld = e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
@@ -1169,7 +1187,6 @@ ${logHTML}</body></html>`;
             <div className="flex flex-wrap gap-2" style={{ marginTop: 10 }}>
               <button style={btn()} onClick={() => download(false, true)}><Printer size={12} style={{ display: "inline" }} /> {tr("Arbeitsblatt mit Lösung", "Worksheet with solution")}</button>
               <button style={btn()} onClick={() => download(true, false)}><Printer size={12} style={{ display: "inline" }} /> {tr("Blanko zum Ausfüllen", "Blank to fill in")}</button>
-              <button style={btn()} onClick={() => setSheet(sheet ? null : sheetHTML(false, true))}><Copy size={12} style={{ display: "inline" }} /> {tr("Quelltext anzeigen", "Show source")}</button>
               <button style={btn({ color: C.neg, borderColor: C.neg })} onClick={() => setLog([])}>{tr("Protokoll leeren", "Clear log")}</button>
               <button style={chip(hintStyle === "frage")} onClick={() => setHintStyle(hintStyle === "frage" ? "direkt" : "frage")}
                 title={tr("Fragend regt zum Nachdenken an, direkt sagt sofort, was zu tun ist", "Questioning makes students think, direct says straight away what to do")}>
