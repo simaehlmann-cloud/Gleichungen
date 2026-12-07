@@ -60,6 +60,7 @@ function parseFactor(tk, st) {
   throw new Error(tr("Unerwartetes Zeichen in der Gleichung.", "Unexpected character in the equation."));
 }
 function parseEquation(str) {
+  if (String(str).length > 2048) throw new RangeError(tr("Die Gleichung ist zu lang.", "The equation is too long."));
   const parts = String(str).split("=");
   if (parts.length !== 2) throw new Error(tr("Die Eingabe braucht genau ein Gleichheitszeichen.", "The input needs exactly one equals sign."));
   if (!parts[0].trim() || !parts[1].trim()) throw new Error(tr("Auf beiden Seiten muss ein Term stehen.", "There must be a term on both sides."));
