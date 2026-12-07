@@ -10,7 +10,9 @@ function numFrac(s) {
   return F(n, d);
 }
 function tokenize(src) {
-  const s = src.replace(/[−–—]/g, "-").replace(/[·×]/g, "*").replace(/:/g, "/").replace(/,/g, ".").replace(/\s+/g, "");
+  const normalized = src.replace(/[−–—]/g, "-").replace(/[·×]/g, "*").replace(/:/g, "/").replace(/,/g, ".");
+  if (/[\d.]\s+[\d.]/.test(normalized)) throw new Error(tr("Zwischen Ziffern gehört ein Rechenzeichen.", "A mathematical operator is missing between digits."));
+  const s = normalized.replace(/\s+/g, "");
   const t = []; let i = 0;
   while (i < s.length) {
     const c = s[i];

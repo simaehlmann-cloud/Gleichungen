@@ -27,13 +27,13 @@ const STILE = {
   },
 };
 const STIL_KEYS = Object.keys(STILE);
-const stilOf = (k) => STILE[k] || STILE.comic;
+const stilOf = (k) => Object.hasOwn(STILE, k) ? STILE[k] : STILE.comic;
 
 const STIL_SPEICHER = "waagemodell-stil";
 function stilLaden() {
   try {
     const v = typeof window !== "undefined" && window.localStorage ? window.localStorage.getItem(STIL_SPEICHER) : null;
-    return STILE[v] ? v : "comic";
+    return Object.hasOwn(STILE, v) ? v : "comic";
   } catch (e) { return "comic"; }
 }
 function stilSpeichern(k) {

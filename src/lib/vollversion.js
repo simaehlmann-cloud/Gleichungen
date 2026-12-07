@@ -25,7 +25,7 @@ const FUNKTIONEN = {
 /* Tests können ein Ersatz-Plugin über window.__waageStore setzen. */
 let nativ = null;
 function shop() {
-  if (typeof window !== "undefined" && window.__waageStore) return window.__waageStore;
+  if (Capacitor.getPlatform() === "web" && typeof window !== "undefined" && window.__waageStore) return window.__waageStore;
   try {
     if (Capacitor.getPlatform() !== "ios" || !Capacitor.isPluginAvailable("WaageStore")) return null;
     if (!nativ) nativ = registerPlugin("WaageStore");
@@ -59,13 +59,13 @@ function useVollversion() {
     try {
       const r = await s.status({ id: PRODUKT });
       if (!lebt.current || nr !== revision.current) return;
-      if (r?.available === false) { setVerfuegbar(false); return; }
+      if (r?.available === false) { setVerfuegbar(false); setPreis(""); return; }
       if (r?.available === true && typeof r.owned === "boolean") { setVerfuegbar(true); setzen(r.owned); }
     } catch (e) { /* offline o. Ä.: letzten bekannten Stand behalten */ }
     try {
       const p = await s.product({ id: PRODUKT });
-      if (lebt.current && nr === revision.current && p && typeof p.price === "string") setPreis(p.price.trim().slice(0, 24));
-    } catch (e) { /* Preis bleibt leer, die Taste zeigt dann keinen Betrag */ }
+      if (lebt.current && nr === revision.current) setPreis(p && typeof p.price === "string" ? p.price.trim().slice(0, 24) : "");
+    } catch (e) { if (lebt.current && nr === revision.current) setPreis(""); }
   }, [s, setzen]);
 
   useEffect(() => {
@@ -81,7 +81,7 @@ function useVollversion() {
   }, [s, auffrischen]);
 
   const kaufen = useCallback(async () => {
-    if (!s || !verfuegbar || busy.current) return;
+    if (!s || !verfuegbar || !preis || busy.current) return;
     busy.current = true; revision.current++;
     setBeschaeftigt(true); setHinweis(null);
     try {
@@ -97,7 +97,7 @@ function useVollversion() {
         ? { t: tr("Der App Store kennt die Vollversion noch nicht. Das Produkt ist in App Store Connect noch nicht vollständig eingerichtet oder noch nicht freigegeben – bitte später noch einmal versuchen.", "The App Store doesn’t know the full version yet. The product isn’t fully set up or approved in App Store Connect yet – please try again later."), ok: false, code: "kein-produkt" }
         : { t: tr(`Der Kauf hat nicht geklappt: ${text}. Bitte später noch einmal versuchen.`, `The purchase didn’t work: ${text}. Please try again later.`), ok: false });
     } finally { busy.current = false; if (lebt.current) { setBeschaeftigt(false); if (refreshPending.current) { refreshPending.current = false; auffrischen(); } } }
-  }, [s, verfuegbar, setzen, auffrischen]);
+  }, [s, verfuegbar, preis, setzen, auffrischen]);
 
   const wiederherstellen = useCallback(async () => {
     if (!s || !verfuegbar || busy.current) return;

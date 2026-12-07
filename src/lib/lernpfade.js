@@ -9,7 +9,7 @@
    Alles hier ist rein: Generatoren erzeugen Aufgaben, `bewerte` und
    `pruefeVorstufe` beurteilen Eingaben, gerechnet wird exakt mit Brüchen.
    Die Oberfläche steht in components/Lernpfad.jsx. */
-import { F, fAdd, fSub, fMul, fDiv, fZero, fStr, P, eqOf } from "./fraction.js";
+import { F, fEq, fAdd, fSub, fMul, fDiv, fZero, fStr, P, eqOf } from "./fraction.js";
 import { parseEquation } from "./parser.js";
 import { representable } from "./model.js";
 import { tr, zweisprachig } from "./i18n.js";
@@ -20,22 +20,25 @@ const wahl = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const ja = () => Math.random() < 0.5;
 
 /* ---------- Exakte Zahlen ---------- */
-const fEq = (a, b) => fZero(fSub(a, b));
 
 /* Liest 3, −2, 1,5, 3/2 oder −3/2 exakt. Leer → null, unlesbar → undefined. */
 function zahl(s) {
-  const t = String(s == null ? "" : s).replace(/[−–—]/g, "-").replace(/,/g, ".").replace(/\s+/g, "");
+  const t = String(s == null ? "" : s).replace(/[−–—]/g, "-").replace(/,/g, ".").trim().replace(/\s*\/\s*/g, "/");
   if (!t) return null;
+  if (t.length > 128) return undefined;
   const m = t.match(/^([+-]?)(\d+(?:\.\d+)?|\.\d+)(?:\/(\d+))?$/);
   if (!m) return undefined;
   const [ganz, nach = ""] = m[2].split(".");
-  let f = F(parseInt((ganz || "0") + nach, 10), Math.pow(10, nach.length));
+  try {
+  const trimmed = nach.replace(/0+$/, "");
+  let f = F(Number((ganz || "0") + trimmed), Math.pow(10, trimmed.length));
   if (m[3] !== undefined) {
     const d = parseInt(m[3], 10);
     if (d === 0) return undefined;
     f = fDiv(f, F(d));
   }
   return m[1] === "-" ? F(-f.n, f.d) : f;
+  } catch (e) { if (e instanceof RangeError) return undefined; throw e; }
 }
 
 /* Wert eines Terms für gegebene Brüche x, y */
@@ -449,9 +452,10 @@ const pfadVon = (id) => PFADE.find((p) => p.id === (STATIONEN[id] || {}).pfad);
 const gleichPan = (p, q) => ["x", "y", "k"].every((k) => fEq(p[k], q[k]));
 
 function pruefeVorstufe(auf, eingaben) {
+  try {
   const v = auf.vorstufe;
   const texte = (Array.isArray(eingaben) ? eingaben : [eingaben]).map((t) => String(t || "").trim());
-  if (texte.some((t) => !t)) return { ok: false, text: v.anzahl === 2 ? tr("Trag beide Gleichungen ein.", "Enter both equations.") : tr("Trag zuerst eine Gleichung ein.", "Enter an equation first.") };
+  if (texte.length !== (v.anzahl || 1) || texte.some((t) => !t)) return { ok: false, text: v.anzahl === 2 ? tr("Trag beide Gleichungen ein.", "Enter both equations.") : tr("Trag zuerst eine Gleichung ein.", "Enter an equation first.") };
   let gl;
   try { gl = texte.map(parseEquation); }
   catch (e) { return { ok: false, text: tr(`Das kann ich nicht lesen: ${e.message || e}`, `I can’t read that: ${e.message || e}`) }; }
@@ -489,6 +493,7 @@ function pruefeVorstufe(auf, eingaben) {
   /* Passt die eigene Gleichung auf die Waage, wird sie verwendet – sonst die
      gleichwertige aus der Aufgabe. */
   return { ok: true, text: tr("Die Gleichung passt zum Text. Jetzt löse sie!", "The equation fits the text. Now solve it!"), gl: gl.every((g) => representable(g.L, g.R)) ? gl : auf.gl };
+  } catch (e) { if (!(e instanceof RangeError)) throw e; return { ok: false, text: e.message }; }
 }
 
 /* ---------- Bewertung ---------- */
@@ -505,6 +510,7 @@ const KNOPF = {
 
 /* antwort: { x, y } als Text oder { art: "keine" | "alle" }; verwendet: Set der benutzten Verfahren */
 function bewerte(auf, antwort, station = {}, verwendet = new Set()) {
+  try {
   const l = auf.loesung;
   if (auf.art === "paar") {
     const x = zahl(antwort.x), y = zahl(antwort.y);
@@ -547,6 +553,7 @@ function bewerte(auf, antwort, station = {}, verwendet = new Set()) {
     return { ok: false, richtigOhneVerfahren: true, text: tr(`Die Lösung stimmt! In dieser Station geht es aber um das ${NAMEN[station.verfahren]}. Nutze ${KNOPF[station.verfahren]} an den Waagen, dann zählt die Aufgabe.`, `The solution is right! But this station is about the ${NAMEN[station.verfahren]}. Use ${KNOPF[station.verfahren]} on the scales, then the task counts.`) };
   }
   return { ok: true, text: auf.art === "lgs" ? tr(`Richtig: x = ${fStr(l.x)} und y = ${fStr(l.y)}.`, `Correct: x = ${fStr(l.x)} and y = ${fStr(l.y)}.`) : tr(`Richtig: x = ${fStr(l.x)}.`, `Correct: x = ${fStr(l.x)}.`) };
+  } catch (e) { if (!(e instanceof RangeError)) throw e; return { ok: false, text: e.message }; }
 }
 
 function loesungsText(auf) {

@@ -156,6 +156,8 @@ const CONTEXTS = {
    "Drei Mehlsäcke und 2 Kilogewichte wiegen so viel wie ein Mehlsack und 8 Kilogewichte." */
 const REIHENFOLGE = ["x", "y", "k"];
 function sachtext(L, R, ctx) {
+  // Brüche und Antiteile lassen sich mit diesem Sachtext nicht korrekt beschreiben.
+  if ([L, R].some(p => REIHENFOLGE.some(k => !isInt(p[k]) || fVal(p[k]) < 0))) return null;
   const wort = (k, n) => {
     const w = ctx.nomen[k];
     return n === 1 ? `${w.ein} ${w.sg}` : `${n} ${w.pl}`;

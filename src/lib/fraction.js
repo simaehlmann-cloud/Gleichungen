@@ -1,13 +1,26 @@
 /* Exakte Bruchrechnung und Termdarstellung */
 import { tr } from "./i18n.js";
 
-const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) { const t = b; b = a % b; a = t; } return a || 1; };
-const lcm = (a, b) => (a * b) / gcd(a, b);
-const F = (n, d = 1) => { if (d === 0) throw new RangeError(tr("Division durch null.", "Division by zero.")); if (d < 0) { n = -n; d = -d; } const k = gcd(n, d); return { n: n / k, d: d / k }; };
-const fAdd = (a, b) => F(a.n * b.d + b.n * a.d, a.d * b.d);
-const fSub = (a, b) => F(a.n * b.d - b.n * a.d, a.d * b.d);
-const fMul = (a, b) => F(a.n * b.n, a.d * b.d);
-const fDiv = (a, b) => F(a.n * b.d, a.d * b.n);
+// Intern mit BigInt rechnen, erst den vollständig gekürzten Bruch zurückwandeln.
+// Die öffentliche Darstellung bleibt {n: number, d: number} und damit URL-kompatibel.
+const zuGross = () => new RangeError(tr("Die Zahlen sind für diese Rechnung zu groß oder zu genau.", "The numbers are too large or too precise for this calculation."));
+const big = n => { if (!Number.isSafeInteger(n)) throw zuGross(); return BigInt(n); };
+const absBig = n => n < 0n ? -n : n;
+const gcdBig = (a, b) => { a = absBig(a); b = absBig(b); while (b) [a, b] = [b, a % b]; return a || 1n; };
+const safe = n => { if (absBig(n) > BigInt(Number.MAX_SAFE_INTEGER)) throw zuGross(); return Number(n); };
+const reduce = (n, d) => {
+  if (d === 0n) throw new RangeError(tr("Division durch null.", "Division by zero."));
+  if (d < 0n) { n = -n; d = -d; }
+  const k = gcdBig(n, d); return { n: safe(n / k), d: safe(d / k) };
+};
+const gcd = (a, b) => safe(gcdBig(big(a), big(b)));
+const lcm = (a, b) => { const x = big(a), y = big(b); return safe(absBig(x / gcdBig(x, y) * y)); };
+const F = (n, d = 1) => reduce(big(n), big(d));
+const fAdd = (a, b) => reduce(big(a.n) * big(b.d) + big(b.n) * big(a.d), big(a.d) * big(b.d));
+const fSub = (a, b) => reduce(big(a.n) * big(b.d) - big(b.n) * big(a.d), big(a.d) * big(b.d));
+const fMul = (a, b) => reduce(big(a.n) * big(b.n), big(a.d) * big(b.d));
+const fDiv = (a, b) => reduce(big(a.n) * big(b.d), big(a.d) * big(b.n));
+const fEq = (a, b) => big(a.n) * big(b.d) === big(b.n) * big(a.d);
 const fVal = (a) => a.n / a.d;
 const fZero = (a) => a.n === 0;
 const fAbs = (a) => F(Math.abs(a.n), a.d);
@@ -59,5 +72,5 @@ function noteStr(n, sym = SYM) {
   return "";
 }
 
-export { gcd, lcm, F, fAdd, fSub, fMul, fDiv, fVal, fZero, fAbs, fStr, isInt,
+export { gcd, lcm, F, fEq, fAdd, fSub, fMul, fDiv, fVal, fZero, fAbs, fStr, isInt,
   KIND, P, panAdd, panScale, panVal, panEmpty, SYM, termParts, termStr, eqOf, noteStr };

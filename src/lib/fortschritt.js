@@ -11,7 +11,7 @@ function laden() {
     const aus = {};
     /* Nur bekannte Stationen und plausible Zahlen übernehmen */
     for (const [id, n] of Object.entries(roh.s)) {
-      if (STATIONEN[id] && Number.isInteger(n) && n > 0) aus[id] = Math.min(n, 999);
+      if (Object.hasOwn(STATIONEN, id) && Number.isInteger(n) && n > 0) aus[id] = Math.min(n, 999);
     }
     return aus;
   } catch (e) { return {}; }

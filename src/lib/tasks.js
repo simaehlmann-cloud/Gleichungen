@@ -34,6 +34,8 @@ function genTask(level) {
       if (a1 * b2 - a2 * b1 === 0) continue;
       return { mode: "lgs", scales: [{ L: P(a1, b1, 0), R: P(0, 0, a1 * x + b1 * y) }, { L: P(a2, b2, 0), R: P(0, 0, a2 * x + b2 * y) }] };
     }
+    // Auch bei einer ungewöhnlichen Zufallsfolge bleibt Stufe 5 ein LGS.
+    return { mode: "lgs", scales: [{ L: P(1, 1, 0), R: P(0, 0, 5) }, { L: P(2, 1, 0), R: P(0, 0, 7) }] };
   }
   if (level === 1) { const a = ri(2, 4), x = ri(1, 6), b = ri(1, 8); return { mode: "einzeln", scales: [{ L: P(a, 0, b), R: P(0, 0, a * x + b) }] }; }
   if (level === 2) {

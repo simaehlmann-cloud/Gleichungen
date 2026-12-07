@@ -1,4 +1,4 @@
-import { F, fSub, fDiv, fVal, fZero, isInt, lcm, KIND, panAdd, panScale, panEmpty, panVal } from "./fraction.js";
+import { F, fEq, fSub, fDiv, fVal, fZero, isInt, lcm, KIND, panAdd, panScale, panEmpty, panVal } from "./fraction.js";
 
 const representable = (L, R) => [L, R].every((p) => KIND.every((k) => isInt(p[k]) && fVal(p[k]) >= 0));
 function repairSteps(L, R) {
@@ -46,7 +46,7 @@ const withStep = (s, L, R, note, bad) => {
    wird daraus genau eine Äquivalenzumformung im Protokoll ("| − 2").
    Solange das nicht der Fall ist, schreibt das Protokoll nichts. */
 const panSub = (p, q) => panAdd(p, panScale(q, F(-1)));
-const panGleich = (p, q) => KIND.every((k) => fZero(fSub(p[k], q[k])));
+const panGleich = (p, q) => KIND.every((k) => fEq(p[k], q[k]));
 
 /* Notiz für eine Änderung d, die auf beiden Seiten gleich ist */
 function deltaNote(d) {
