@@ -20,6 +20,16 @@ public class WaageExportPlugin extends Plugin {
         try {
             File dir = new File(getContext().getCacheDir(), "worksheets");
             if (!dir.exists() && !dir.mkdirs()) throw new java.io.IOException("Cache unavailable");
+            // Exportierte Dateien erst nach Ablauf einer Frist entfernen, damit ein
+            // Zielprogramm die URI auch nach Rückkehr aus dem Teilen-Menü lesen kann.
+            File[] old = dir.listFiles();
+            if (old != null) {
+                long cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L;
+                for (File candidate : old) {
+                    if (candidate.isFile() && candidate.getName().startsWith("waagemodell-")
+                        && candidate.getName().endsWith(".pdf") && candidate.lastModified() < cutoff) candidate.delete();
+                }
+            }
             File file = File.createTempFile("waagemodell-", ".pdf", dir);
             try (FileOutputStream out = new FileOutputStream(file)) { out.write(pdf.getBytes(StandardCharsets.US_ASCII)); }
             Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
