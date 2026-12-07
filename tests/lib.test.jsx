@@ -8,6 +8,11 @@ import { sachtext, CONTEXTS } from "../src/lib/texts.js";
 const loese = (L, R) => { const a = fSub(L.x, R.x), b = fSub(R.k, L.k); return a.n === 0 ? null : fDiv(b, a); };
 
 export default function (t) {
+  const wirft = (fn) => { try { fn(); return false; } catch { return true; } };
+  t("Nenner null abgelehnt", wirft(() => F(1, 0)));
+  t("Division durch null abgelehnt", wirft(() => fDiv(F(1), F(0))));
+  t("Ungültige Dezimalzahlen abgelehnt", ["1.2.3", ".", "1,,2", "9007199254740993"].every(n => wirft(() => parseEquation(n + " = x"))));
+  t("Dezimalzahl ohne Vorkommastelle", termStr(parseEquation(".5x = 2").L) === "1/2x");
   t("Brüche kürzen", fStr(F(6, 4)) === "3/2" && fStr(F(4, 2)) === "2");
   t("Termdarstellung", termStr(P(3, 0, 2)) === "3x + 2" && termStr(P(-1, 0, 0)) === "−x");
   t("Klammern werden ausmultipliziert", (() => { const e = parseEquation("2(x + 3) = 4x - 2"); return termStr(e.L) === "2x + 6" && termStr(e.R) === "4x − 2"; })());

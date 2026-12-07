@@ -3,11 +3,11 @@ import { tr } from "./i18n.js";
 
 const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) { const t = b; b = a % b; a = t; } return a || 1; };
 const lcm = (a, b) => (a * b) / gcd(a, b);
-const F = (n, d = 1) => { if (d === 0) return { n: 0, d: 1 }; if (d < 0) { n = -n; d = -d; } const k = gcd(n, d); return { n: n / k, d: d / k }; };
+const F = (n, d = 1) => { if (d === 0) throw new RangeError(tr("Division durch null.", "Division by zero.")); if (d < 0) { n = -n; d = -d; } const k = gcd(n, d); return { n: n / k, d: d / k }; };
 const fAdd = (a, b) => F(a.n * b.d + b.n * a.d, a.d * b.d);
 const fSub = (a, b) => F(a.n * b.d - b.n * a.d, a.d * b.d);
 const fMul = (a, b) => F(a.n * b.n, a.d * b.d);
-const fDiv = (a, b) => (b.n === 0 ? F(0) : F(a.n * b.d, a.d * b.n));
+const fDiv = (a, b) => F(a.n * b.d, a.d * b.n);
 const fVal = (a) => a.n / a.d;
 const fZero = (a) => a.n === 0;
 const fAbs = (a) => F(Math.abs(a.n), a.d);

@@ -2,9 +2,12 @@ import { F, fZero, fDiv, panAdd, panScale, P } from "./fraction.js";
 import { tr } from "./i18n.js";
 
 function numFrac(s) {
-  if (!s.includes(".")) return F(parseInt(s, 10));
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)) throw new Error(tr("Ungültige Zahl.", "Invalid number."));
   const [a, b = ""] = s.split(".");
-  return F(parseInt((a || "0") + b, 10), Math.pow(10, b.length));
+  const nachkomma = b.replace(/0+$/, "");
+  const n = Number((a || "0") + nachkomma), d = 10 ** nachkomma.length;
+  if (!Number.isSafeInteger(n) || !Number.isSafeInteger(d)) throw new RangeError(tr("Die Zahl ist zu groß oder zu genau.", "The number is too large or too precise."));
+  return F(n, d);
 }
 function tokenize(src) {
   const s = src.replace(/[−–—]/g, "-").replace(/[·×]/g, "*").replace(/:/g, "/").replace(/,/g, ".").replace(/\s+/g, "");

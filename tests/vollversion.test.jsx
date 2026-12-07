@@ -84,6 +84,15 @@ export default async function (t) {
   klick(knopf("Präsentation"));
   t("nach Erstattung wieder gesperrt", !knopf("Präsentation beenden"));
 
+  window.__waageStore.status = async () => ({ available: false, owned: false });
+  act(() => root.unmount());
+  root = createRoot(document.getElementById("root"));
+  act(() => root.render(React.createElement(AppModul.default)));
+  await warte();
+  klick(knopf("Präsentation"));
+  t("Nicht verfügbarer Store schaltet nicht frei", !knopf("Präsentation beenden"));
+  t("Kauf bei nicht verfügbarem Store deaktiviert", knopf("Vollversion kaufen")?.disabled);
+
   // Ohne Kauf-Plugin (Web, Android): alles frei, kein Kaufbereich
   act(() => root.unmount());
   document.getElementById("root").innerHTML = "";

@@ -1111,11 +1111,12 @@ ${logHTML}</body></html>`;
                   {Object.values(FUNKTIONEN).map((f) => <li key={f}>{f}</li>)}
                 </ul>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button style={btn({ background: C.ok, color: "#fff", borderColor: C.ok, opacity: V.beschaeftigt ? 0.6 : 1 })} disabled={V.beschaeftigt} onClick={V.kaufen}>
+                  <button style={btn({ background: C.ok, color: "#fff", borderColor: C.ok, opacity: V.beschaeftigt ? 0.6 : 1 })} disabled={V.beschaeftigt || !V.verfuegbar} onClick={V.kaufen}>
                     <Sparkles size={12} style={{ display: "inline" }} /> {tr("Vollversion kaufen", "Buy full version")}{V.preis ? ` · ${V.preis}` : ""}</button>
-                  <button style={btn({ opacity: V.beschaeftigt ? 0.6 : 1 })} disabled={V.beschaeftigt} onClick={V.wiederherstellen}>{tr("Kauf wiederherstellen", "Restore purchase")}</button>
+                  <button style={btn({ opacity: V.beschaeftigt ? 0.6 : 1 })} disabled={V.beschaeftigt || !V.verfuegbar} onClick={V.wiederherstellen}>{tr("Kauf wiederherstellen", "Restore purchase")}</button>
                   <button style={btn()} onClick={() => setPanel(null)}>{tr("schließen", "close")}</button>
                 </div>
+                {!V.verfuegbar && <p role="status" style={{ color: C.neg }}>{tr("Der Kaufdienst ist derzeit nicht verfügbar. Bitte starte die App später erneut.", "The purchase service is currently unavailable. Please restart the app later.")}</p>}
                 <p style={{ margin: "8px 0 0", fontSize: 12.5, color: C.ink2 }}>{tr("Einmaliger Kauf, kein Abo, keine Werbung. Bezahlt wird über Apple; die App erfährt nur, ob die Vollversion gekauft ist. Auf einem neuen Gerät genügt „Kauf wiederherstellen“.", "One-time purchase, no subscription, no ads. Payment is handled by Apple; the app only learns whether the full version has been bought. On a new device, just tap “Restore purchase”.")}</p>
               </>}
             {V.hinweis && <div role="status" style={{ marginTop: 8, fontSize: 13.5, color: V.hinweis.ok ? C.ok : C.neg }}>{V.hinweis.t}</div>}
