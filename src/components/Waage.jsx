@@ -175,7 +175,7 @@ function Waage({ scale, xv, yv, z, ctx, stil = "comic", ohneLabel = false, activ
     const part = stage.type === "div" ? panScale(p, F(1, n)) : p;
     return (
       <div style={{ display: "flex", gap: 4, flexWrap: "wrap", justifyContent: "center" }}>
-        {Array.from({ length: n }).map((_, i) => (
+        {Array.from({ length: Math.min(n, 12) }).map((_, i) => (
           <div key={i} style={{
             border: `1.5px dashed ${i === 0 && stage.type === "div" ? S.ok : S.akzent}`,
             borderRadius: 6, padding: 3, display: "flex", flexWrap: "wrap", gap: 3, justifyContent: "center",
@@ -184,6 +184,7 @@ function Waage({ scale, xv, yv, z, ctx, stil = "comic", ohneLabel = false, activ
             {KIND.flatMap((k) => pieces(part[k], k, ctx, z * 0.8, null))}
           </div>
         ))}
+        {n > 12 && <span style={{ fontSize: 12 * z }}>+ {n - 12} {tr("weitere Haufen", "more piles")}</span>}
       </div>
     );
   };
