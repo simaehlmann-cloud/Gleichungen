@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Capacitor
 import StoreKit
 
@@ -16,8 +17,33 @@ public class WaageStorePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "product", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "buy", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "restore", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "restore", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "sharePDF", returnType: CAPPluginReturnPromise)
     ]
+
+    @objc public func sharePDF(_ call: CAPPluginCall) {
+        guard let pdf = call.getString("pdf"), pdf.hasPrefix("%PDF-"), pdf.utf8.count <= 2000000,
+              let data = pdf.data(using: .ascii) else { call.reject("Invalid PDF"); return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("waagemodell-" + UUID().uuidString + ".pdf")
+        do { try data.write(to: url, options: .atomic) }
+        catch { call.reject("PDF export failed"); return }
+        DispatchQueue.main.async {
+            guard let vc = self.bridge?.viewController, vc.presentedViewController == nil else {
+                try? FileManager.default.removeItem(at: url); call.reject("Share unavailable"); return
+            }
+            let share = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            if let pop = share.popoverPresentationController {
+                pop.sourceView = vc.view
+                pop.sourceRect = CGRect(x: vc.view.bounds.midX, y: vc.view.bounds.midY, width: 1, height: 1)
+            }
+            share.completionWithItemsHandler = { _, completed, _, error in
+                try? FileManager.default.removeItem(at: url)
+                if error != nil { call.reject("Share failed") }
+                else { call.resolve(["completed": completed]) }
+            }
+            vc.present(share, animated: true)
+        }
+    }
 
     private var updatesTask: Task<Void, Never>?
 
