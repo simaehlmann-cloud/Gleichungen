@@ -39,6 +39,7 @@ jobs:
       - run: |
           npx cap add android
           npx cap sync android
+          python3 tools/android-projekt.py
 
       - name: Keystore wiederherstellen
         env:

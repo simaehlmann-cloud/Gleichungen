@@ -46,6 +46,7 @@ jobs:
         run: |
           npx cap add android
           npx cap sync android
+          python3 tools/android-projekt.py
 
       - name: APK bauen
         working-directory: android
