@@ -8,15 +8,15 @@ import {
 
 import { C, MONO, SERIF } from "./lib/tokens.js";
 import {
-  F, fAdd, fSub, fMul, fDiv, fVal, fZero, fAbs, fStr, isInt,
+  F, fEq, fAdd, fSub, fMul, fDiv, fVal, fZero, fAbs, fStr, isInt,
   KIND, P, panAdd, panScale, panVal, panEmpty, termParts, eqOf, noteStr,
 } from "./lib/fraction.js";
 import { Capacitor } from "@capacitor/core";
 import { exportPDF, exitAndroid } from "./lib/exportPDF.js";
-import { series, worksheetPDF, pdfPages } from "./lib/worksheet.js";
-import { decodeState } from "./lib/stateCodec.js";
+import { series, worksheetPDF, currentWorksheetPDF } from "./lib/worksheet.js";
+import { decodeState, encodeState, STATE_STORAGE_KEY, blockedLinkFeature } from "./lib/stateCodec.js";
 import { parseEquation } from "./lib/parser.js";
-import { representable, repairSteps, levelValues, mkScale, withStep, resetUid, einseitig, relation, panSub } from "./lib/model.js";
+import { representable, repairSteps, levelValues, mkScale, withStep, resetUid, einseitig, relation } from "./lib/model.js";
 import { MELDUNGEN, CONTEXTS, sachtext } from "./lib/texts.js";
 import { STILE, STIL_KEYS, stilOf, stilLaden, stilSpeichern } from "./lib/stile.js";
 import { useVollversion, FUNKTIONEN } from "./lib/vollversion.js";
@@ -25,7 +25,7 @@ import { Piece } from "./components/Piece.jsx";
 import { Waage } from "./components/Waage.jsx";
 import { Startseite, Ueber, Rechtliches } from "./components/Startseite.jsx";
 import { LernpfadUebersicht, LernpfadLeiste } from "./components/Lernpfad.jsx";
-import { STATIONEN, bewerte, pruefeVorstufe, loesungsText, zahl } from "./lib/lernpfade.js";
+import { STATIONEN, bewerte, pruefeVorstufe, loese, loesungsText, zahl } from "./lib/lernpfade.js";
 import * as Fortschritt from "./lib/fortschritt.js";
 import { tr, useSprache, locale } from "./lib/i18n.js";
 
@@ -74,7 +74,6 @@ export default function WaagemodellApp() {
   const [kalkuel, setKalkuel] = useState(false);
   const [ziel, setZiel] = useState("");
   const [zeigeLoesung, setZeigeLoesung] = useState(false);
-  const [sheet, setSheet] = useState(null);
   const [share, setShare] = useState(null);
   const [msg, setMsg] = useState(() => ({ t: tr("Zieh Teile aus der Kiste auf die Schalen – jede Seite für sich. Die Gleichung entsteht mit.", "Drag pieces from the box onto the pans – one side at a time. The equation builds up as you go."), ok: true }));
   const [probing, setProbing] = useState(false);
@@ -186,29 +185,27 @@ export default function WaagemodellApp() {
 
   /* ---- Lösung & Probe ---- */
   const loesung = useMemo(() => {
-    const base = task && task.length ? task : [{ L: scales[0].L, R: scales[0].R }];
-    if (base.length === 1) {
-      const b0 = base[0];
-      if (!fZero(b0.L.y) || !fZero(b0.R.y)) return { text: tr("zwei Variablen – Lösungspaare probieren", "two variables – try pairs of solutions") };
-      const a = fSub(b0.L.x, b0.R.x), b = fSub(b0.R.k, b0.L.k);
-      if (fZero(a)) return { text: fZero(b) ? tr("alle Zahlen sind Lösung", "every number is a solution") : tr("keine Lösung", "no solution") };
-      const x = fDiv(b, a); return { x, text: `${ctx.sym.x} = ${fStr(x)}` };
+    try {
+      const base = task.length ? task : scales.slice(0, mode === "lgs" ? 2 : 1);
+      const l = loese(base);
+      if (l.art === "zwei") return { text: tr("zwei Variablen – Lösungspaare probieren", "two variables – try pairs of solutions") };
+      if (l.art === "keine") return { text: tr("keine Lösung", "no solution") };
+      if (l.art === "alle") return { text: base.length === 2 ? tr("unendlich viele Lösungspaare", "infinitely many pairs of solutions") : tr("alle Zahlen sind Lösung", "every number is a solution") };
+      return { x: l.x, y: l.y, text: `${ctx.sym.x} = ${fStr(l.x)}` + (l.y ? `,  ${ctx.sym.y} = ${fStr(l.y)}` : "") };
+    } catch (e) {
+      if (!(e instanceof RangeError)) throw e;
+      return { text: e.message, error: true };
     }
-    const [A, B] = base;
-    const a1 = fSub(A.L.x, A.R.x), b1 = fSub(A.L.y, A.R.y), c1 = fSub(A.R.k, A.L.k);
-    const a2 = fSub(B.L.x, B.R.x), b2 = fSub(B.L.y, B.R.y), c2 = fSub(B.R.k, B.L.k);
-    const det = fSub(fMul(a1, b2), fMul(a2, b1));
-    if (fZero(det)) return { text: tr("keine eindeutige Lösung", "no unique solution") };
-    const x = fDiv(fSub(fMul(c1, b2), fMul(c2, b1)), det);
-    const y = fDiv(fSub(fMul(a1, c2), fMul(a2, c1)), det);
-    return { x, y, text: `${ctx.sym.x} = ${fStr(x)},  ${ctx.sym.y} = ${fStr(y)}` };
-  }, [scales, task, ctx, lang]);
+  }, [scales, task, mode, ctx, lang]);
 
   const probe = useMemo(() => {
-    if (!loesung.x || !task) return null;
-    const xn = fVal(loesung.x), yn = loesung.y ? fVal(loesung.y) : 0;
-    return task.map((t, i) => ({ i, l: panVal(t.L, xn, yn), r: panVal(t.R, xn, yn), eq: eqOf(t.L, t.R, ctx.sym), ok: Math.abs(panVal(t.L, xn, yn) - panVal(t.R, xn, yn)) < 1e-9 }));
-  }, [loesung, task, ctx]);
+    if (!loesung.x) return null;
+    const base = task.length ? task : scales.slice(0, mode === "lgs" ? 2 : 1);
+    const value = p => fAdd(fAdd(fMul(p.x, loesung.x), fMul(p.y, loesung.y || F(0))), p.k);
+    try {
+      return base.map((t, i) => { const l = value(t.L), r = value(t.R); return { i, l: fStr(l), r: fStr(r), eq: eqOf(t.L, t.R, ctx.sym), ok: fEq(l, r) }; });
+    } catch (e) { if (!(e instanceof RangeError)) throw e; return null; }
+  }, [loesung, task, scales, mode, ctx]);
 
   const solNums = useMemo(() => {
     if (phase !== "umformen" || !loesung.x) return null;
@@ -218,6 +215,7 @@ export default function WaagemodellApp() {
   const anzeige = (s) => {
     if (probing) return { x: xv, y: yv, ok: true, hint: null };
     if (solNums) return { ...solNums, ok: true, hint: null };
+    try {
     const lv = levelValues(s.L, s.R, xv, yv);
     if (!lv.ok) return { ...lv, hint: tr("so kommt sie nie ins Gleichgewicht", "it will never balance like this") };
     const nice = (f, v) => (f ? fStr(f) : Math.round(v * 100) / 100);
@@ -225,20 +223,24 @@ export default function WaagemodellApp() {
     if (!fZero(fSub(s.L.x, s.R.x)) && fZero(fSub(s.L.y, s.R.y))) hint = tr(`im Gleichgewicht, wenn ${ctx.sym.x} = ${nice(lv.xF, lv.x)}`, `balanced if ${ctx.sym.x} = ${nice(lv.xF, lv.x)}`);
     else if (fZero(fSub(s.L.x, s.R.x)) && !fZero(fSub(s.L.y, s.R.y))) hint = tr(`im Gleichgewicht, wenn ${ctx.sym.y} = ${nice(lv.yF, lv.y)}`, `balanced if ${ctx.sym.y} = ${nice(lv.yF, lv.y)}`);
     return { ...lv, hint };
+    } catch (e) { if (!(e instanceof RangeError)) throw e; return { x: xv, y: yv, ok: false, hint: e.message }; }
   };
 
   /* ---- Zustand ---- */
-  const commit = (next, message) => { setPast((p) => [...p.slice(-40), scales]); setFuture([]); setScales(next); setStage(null); if (message) setMsg(message); };
+  const commit = (next, message) => {
+    if (next.length > 64 || next.some(sc => sc.label.length > 512 || sc.prot.length > 2000)) throw new RangeError(tr("Zu viele Waagen oder Rechenschritte. Schließe eine Hilfswaage oder beginne eine neue Aufgabe.", "Too many scales or steps. Close an auxiliary scale or start a new task."));
+    setPast((p) => [...p.slice(-40), scales]); setFuture([]); setScales(next); setStage(null); if (message) setMsg(message); };
   const undo = () => {
     if (!past.length) return;
     setFuture((f) => [scales, ...f].slice(0, 40));
-    setScales(past[past.length - 1]); setPast(past.slice(0, -1)); setStage(null);
+    const previous = past[past.length - 1];
+    setScales(previous); if (!previous.some(s => s.id === activeId)) setActiveId(previous[0].id); setPast(past.slice(0, -1)); setStage(null);
     setMsg({ t: tr("Ein Schritt zurück.", "One step back."), ok: true });
   };
   const redo = () => {
     if (!future.length) return;
     setPast((p) => [...p.slice(-40), scales]);
-    setScales(future[0]); setFuture(future.slice(1)); setStage(null);
+    setScales(future[0]); if (!future[0].some(s => s.id === activeId)) setActiveId(future[0][0].id); setFuture(future.slice(1)); setStage(null);
     setMsg({ t: tr("Wieder vorwärts.", "Forward again."), ok: true });
   };
 
@@ -280,6 +282,7 @@ export default function WaagemodellApp() {
   };
 
   const bothSides = (id, kind, n) => {
+    try {
     const s = scales.find((v) => v.id === id); if (!s || n === 0) return;
     if (s.anker) { setMsg({ t: meldung("erst-ausgleichen"), ok: false }); return; }
     const d = { x: F(0), y: F(0), k: F(0) }; d[kind] = F(n);
@@ -294,17 +297,17 @@ export default function WaagemodellApp() {
         : tr(`Auf beiden Seiten ${wort} dazugelegt – die Waage bleibt, wie sie war.`, `Added ${wort} on both sides – the scale stays as it was.`), ok: true }
       : { t: n < 0 ? tr(`Auf beiden Seiten ${wort} weggenommen – das Gleichgewicht bleibt.`, `Took ${wort} away on both sides – the scale stays balanced.`)
         : tr(`Auf beiden Seiten ${wort} dazugelegt – das Gleichgewicht bleibt.`, `Added ${wort} on both sides – the scale stays balanced.`), ok: true });
+    } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({ t: e.message, ok: false }); setStage(null); }
   };
   const oneSide = (id, side, kind, n) => {
+    try {
     const s = scales.find((v) => v.id === id); if (!s) return;
     const d = { x: F(0), y: F(0), k: F(0) }; d[kind] = F(n);
     const np = panAdd(s[side], d);
     if (!anti && !kalkuel && KIND.some((k) => fVal(np[k]) < 0)) { warn("leer-seite"); return; }
     animatePan(id, kind, side === "L" ? [[fVal(s.L[kind]), fVal(np[kind])], null] : [null, [fVal(s.R[kind]), fVal(np[kind])]]);
     const r = einseitig(s, side, d);
-    setPast((p) => [...p.slice(-40), scales]); setFuture([]);
-    setScales(scales.map((v) => (v.id === id ? r.scale : v)));
-    setStage(null);
+    commit(scales.map((v) => (v.id === id ? r.scale : v)));
     if (r.art === "aequivalent") {
       setMsg({ t: probing
         ? tr(`Auf beiden Seiten ${noteStr(r.note, ctx.sym)}: Die Waage steht wieder wie vor der Umformung. Das ist eine Äquivalenzumformung.`, `${noteStr(r.note, ctx.sym)} on both sides: the scale is back to how it was before. That is an equivalence transformation.`)
@@ -316,10 +319,12 @@ export default function WaagemodellApp() {
       const waagerecht = relation(r.scale.L, r.scale.R, sol.x, sol.y) === "=";
       setMsg({ t: meldung(waagerecht ? "einseitig-ungleich" : "einseitig"), ok: false });
     }
+    } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({ t: e.message, ok: false }); setStage(null); }
   };
 
   /* ---- Teilen & Vervielfachen als Handlung ---- */
   const startStage = (type) => {
+    try {
     if (offen) { setMsg({ t: meldung("erst-ausgleichen"), ok: false }); return; }
     const n = amtSplit;
     if (type === "div") {
@@ -337,16 +342,22 @@ export default function WaagemodellApp() {
     }
     setStage({ scaleId: active.id, type, n });
     setMsg({ t: type === "div" ? tr(`Beide Waagschalen sind in ${n} gleich schwere Haufen zerlegt. Nimm auf beiden Seiten ${n - 1} Haufen weg – ein Haufen bleibt liegen.`, `Both pans are split into ${n} equally heavy piles. Take ${n - 1} piles away on both sides – one pile stays.`) : tr(`Beide Waagschalen ${n}-mal nebeneinander gelegt. Schütte sie zusammen – das Gleichgewicht bleibt.`, `Both pans laid out ${n} times side by side. Pour them together – the scale stays balanced.`), ok: true });
+    } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({ t: e.message, ok: false }); setStage(null); }
   };
   const applyStage = () => {
+    try {
     if (!stage) return;
     const s = scales.find((v) => v.id === stage.scaleId);
     const f = stage.type === "div" ? F(1, stage.n) : F(stage.n);
     commit(scales.map((v) => (v.id === s.id ? withStep(v, panScale(s.L, f), panScale(s.R, f), { op: stage.type, n: stage.n }) : v)),
       { t: stage.type === "div" ? tr("Auf jeder Seite ist ein Haufen liegen geblieben.", "One pile is left on each side.") : tr("Zusammengeschüttet.", "Poured together."), ok: true });
     setStage(null);
+    } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({ t: e.message, ok: false }); setStage(null); }
   };
-  const swapSides = () => offen ? setMsg({ t: meldung("erst-ausgleichen"), ok: false }) : commit(scales.map((v) => (v.id === active.id ? withStep(v, v.R, v.L, { op: "swap" }) : v)), { t: tr("Die Waagschalen wurden vertauscht.", "The pans have been swapped."), ok: true });
+  const swapSides = () => {
+    try { return offen ? setMsg({ t: meldung("erst-ausgleichen"), ok: false }) : commit(scales.map((v) => (v.id === active.id ? withStep(v, v.R, v.L, { op: "swap" }) : v)), { t: tr("Die Waagschalen wurden vertauscht.", "The pans have been swapped."), ok: true }); }
+    catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({ t: e.message, ok: false }); }
+  };
 
   /* ---- Drag & Drop ---- */
   const dragRef = useRef(null);
@@ -354,8 +365,8 @@ export default function WaagemodellApp() {
   const [hot, setHot] = useState(null);
   const startDrag = (e, kind, from, sign = 1, menge = 1) => {
     e.preventDefault(); e.stopPropagation();
-    if (nurProbieren) return;
-    dragRef.current = { kind, from, sign, menge, x0: e.clientX, y0: e.clientY, moved: false };
+    if (nurProbieren || dragRef.current) return;
+    dragRef.current = { kind, from, sign, menge, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false };
     setDragView({ kind, sign, menge, from, x: e.clientX, y: e.clientY });
   };
   const dropTargetAt = (cx2, cy2) => {
@@ -371,7 +382,7 @@ export default function WaagemodellApp() {
     let rand = 0, raf = 0;
     const scrollen = () => { if (rand) { window.scrollBy(0, rand); raf = requestAnimationFrame(scrollen); } else raf = 0; };
     const move = (e) => {
-      const d = dragRef.current; if (!d) return;
+      const d = dragRef.current; if (!d || (d.pointerId != null && e.pointerId != null && d.pointerId !== e.pointerId)) return;
       const h = window.innerHeight || 0;
       rand = e.clientY < 70 ? -14 : h && e.clientY > h - 70 ? 14 : 0;
       if (rand && !raf) raf = requestAnimationFrame(scrollen);
@@ -380,10 +391,9 @@ export default function WaagemodellApp() {
       setHot(dropTargetAt(e.clientX, e.clientY));
     };
     const up = (e) => {
-      rand = 0;
-      const d = dragRef.current; dragRef.current = null; setDragView(null); setHot(null);
-      if (!d) return;
-      handleDrop(d, dropTargetAt(e.clientX, e.clientY));
+      const d = dragRef.current; if (!d || (d.pointerId != null && e.pointerId != null && d.pointerId !== e.pointerId)) return;
+      rand = 0; dragRef.current = null; setDragView(null); setHot(null);
+      if (e.type !== "pointercancel") handleDrop(d, dropTargetAt(e.clientX, e.clientY));
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -417,6 +427,7 @@ export default function WaagemodellApp() {
      Mehrere Änderungen müssen zusammen angewandt werden, sonst überschreibt
      die zweite die erste, weil der Zustand aus der Closure noch der alte ist. */
   const buildApply = (id, aenderungen, text) => {
+    try {
     const s = scales.find((v) => v.id === id); if (!s) return;
     const neu = { L: { ...s.L }, R: { ...s.R } };
     for (const { side, kind, n } of aenderungen) {
@@ -432,6 +443,7 @@ export default function WaagemodellApp() {
       : v));
     commit(next, { t: text || tr("Aufbau: die Gleichung entsteht Stück für Stück mit.", "Build: the equation builds up piece by piece."), ok: true });
     setTask([]);
+    } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({ t: e.message, ok: false }); setStage(null); }
   };
   const buildDrop = (id, side, kind, n) => buildApply(id, [{ side, kind, n }]);
 
@@ -472,13 +484,14 @@ export default function WaagemodellApp() {
   /* ---- LGS ---- */
   const isolated = (s) => {
     const test = (p, q) => {
-      if (fVal(p.x) === 1 && fZero(p.y) && fZero(p.k)) return { v: "x", expr: q };
-      if (fVal(p.y) === 1 && fZero(p.x) && fZero(p.k)) return { v: "y", expr: q };
+      if (fEq(p.x, F(1)) && fZero(p.y) && fZero(p.k)) return { v: "x", expr: q };
+      if (fEq(p.y, F(1)) && fZero(p.x) && fZero(p.k)) return { v: "y", expr: q };
       return null;
     };
     return test(s.L, s.R) || test(s.R, s.L);
   };
   const einsetzen = (srcId, dstId) => {
+    try {
     if (offen) { setMsg({ t: meldung("erst-ausgleichen"), ok: false }); return; }
     const src = scales.find((s) => s.id === srcId), dst = scales.find((s) => s.id === dstId);
     const iso = isolated(src);
@@ -506,8 +519,10 @@ export default function WaagemodellApp() {
       clearTimeout(enterTimer.current);
       enterTimer.current = setTimeout(() => setEnter(null), 700);
     }
+    } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({ t: e.message, ok: false }); setStage(null); }
   };
   const gleichsetzen = (aId, bId) => {
+    try {
     if (offen) { setMsg({ t: meldung("erst-ausgleichen"), ok: false }); return; }
     const A = scales.find((s) => s.id === aId), B = scales.find((s) => s.id === bId);
     const ia = isolated(A), ib = isolated(B);
@@ -516,21 +531,24 @@ export default function WaagemodellApp() {
     neu.via = "gleichsetzen";
     commit([...scales, neu], { t: tr("Beide Waagen tragen dasselbe – also wiegen auch die beiden anderen Waagschalen gleich viel.", "Both scales carry the same thing – so the two other pans weigh the same too."), ok: true });
     setActiveId(neu.id);
+    } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({ t: e.message, ok: false }); setStage(null); }
   };
   const addieren = (aId, bId, minus) => {
+    try {
     if (offen) { setMsg({ t: meldung("erst-ausgleichen"), ok: false }); return; }
     const A = scales.find((s) => s.id === aId), B = scales.find((s) => s.id === bId), f = F(minus ? -1 : 1);
     const neu = mkScale(`${A.label}${minus ? "−" : "+"}${B.label}`, panAdd(A.L, panScale(B.L, f)), panAdd(A.R, panScale(B.R, f)));
     neu.via = "addieren";
     commit([...scales, neu], { t: minus ? tr(`Von jeder Waagschale von (${A.label}) wurde der Inhalt von (${B.label}) abgenommen.`, `The contents of (${B.label}) were taken off each pan of (${A.label}).`) : tr(`Der Inhalt von (${B.label}) wurde auf die passenden Waagschalen von (${A.label}) geschüttet.`, `The contents of (${B.label}) were poured onto the matching pans of (${A.label}).`), ok: true });
     setActiveId(neu.id);
+    } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({ t: e.message, ok: false }); setStage(null); }
   };
 
   /* ---- Laden ---- */
   const setup = (list, m, ph = "umformen") => {
     resetUid();
     const ns = list.map((p, i) => mkScale(i === 0 ? "I" : "II", p.L, p.R));
-    setPast([]); setScales(ns); setTask(ph === "umformen" ? list.map((p) => ({ L: p.L, R: p.R })) : []);
+    setPast([]); setFuture([]); setPartnerId(null); setScales(ns); setTask(ph === "umformen" ? list.map((p) => ({ L: p.L, R: p.R })) : []);
     setActiveId(1); setMode(m); setXv(1); setYv(1); setStage(null); setPending(null); setGuessX(""); setGuessY(""); setPhase(ph); setProbing(false); setZeigeLoesung(false);
     if (ph === "umformen") setPanel(null);
     setSeite("arbeit");
@@ -540,19 +558,21 @@ export default function WaagemodellApp() {
     setMsg({ t: tr("Leere Waage im Gleichgewicht. Leg Teile auf – die Gleichung entsteht rechts mit.", "Empty scale, balanced. Add pieces – the equation builds up alongside."), ok: true });
   };
   const zumAufbau = () => {
-    setPhase("bauen"); setTask([]); setStage(null);
-    setScales((sc) => sc.map((v) => (v.anker ? { ...v, anker: null } : v)));
+    setPhase("bauen"); setTask([]); setStage(null); setPast([]); setFuture([]);
+    setScales((sc) => sc.map(v => ({ ...v, anker: null, prot: [{ L: v.L, R: v.R, note: null }] })));
     setMsg({ t: tr("Zurück im Aufbau: du kannst jede Seite wieder einzeln verändern.", "Back in build mode: you can change each side on its own again."), ok: true });
   };
   const startUmformen = () => {
     if (scales.every((s) => panEmpty(s.L) && panEmpty(s.R))) { setMsg({ t: tr("Die Waage ist noch leer. Leg erst Teile auf.", "The scale is still empty. Add some pieces first."), ok: false }); return; }
     const ns = scales.map((s) => ({ ...s, anker: null, prot: [{ L: s.L, R: s.R, note: null }] }));
-    commit(ns, { t: tr("Ab jetzt zählt nur noch, was auf beiden Seiten gleichzeitig passiert.", "From now on, only what happens on both sides at once counts."), ok: true });
+    setScales(ns); setPast([]); setFuture([]); setStage(null);
+    setMsg({ t: tr("Ab jetzt zählt nur noch, was auf beiden Seiten gleichzeitig passiert.", "From now on, only what happens on both sides at once counts."), ok: true });
     setTask(ns.slice(0, mode === "lgs" ? 2 : 1).map((s) => ({ L: s.L, R: s.R })));
     setPhase("umformen");
     setPanel(null);
   };
   const build = (id, side, item, delta) => {
+    try {
     const next = scales.map((s) => {
       if (s.id !== id) return s;
       const p = { ...s[side], [item]: fAdd(s[side][item], F(delta)) };
@@ -562,6 +582,7 @@ export default function WaagemodellApp() {
     });
     commit(next);
     setTask(phase === "bauen" ? [] : next.slice(0, mode === "lgs" ? 2 : 1).map((s) => ({ L: s.L, R: s.R })));
+    } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({ t: e.message, ok: false }); setStage(null); }
   };
   const load = (m, i) => {
     if (m === "einzeln") { const a = A1[i]; setup([{ L: a.L, R: a.R }], m); }
@@ -590,6 +611,7 @@ export default function WaagemodellApp() {
     } catch (err) { setPending(null); setSeite("arbeit"); setPanel("aufgabe"); warn("eingabe", String(err.message || err)); }
   };
   const fixPending = () => {
+    try {
     if (!pending) return;
     resetUid();
     const ns = pending.map((p, i) => {
@@ -603,8 +625,9 @@ export default function WaagemodellApp() {
       });
       return cur;
     });
-    setPast([]); setScales(ns); setTask(pending.map((p) => ({ L: p.L, R: p.R }))); setActiveId(1); setPending(null); setStage(null); setPhase("umformen"); setPanel(null);
+    setPast([]); setFuture([]); setPartnerId(null); setScales(ns); setTask(pending.map((p) => ({ L: p.L, R: p.R }))); setActiveId(1); setPending(null); setStage(null); setPhase("umformen"); setPanel(null);
     setMsg({ t: tr("Die nötigen Umformungen stehen im Protokoll – danach liegt alles im positiven Bereich und passt auf die Waage.", "The necessary steps are in the log – after them everything is positive and fits on the scale."), ok: true });
+    } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({ t: e.message, ok: false }); setStage(null); }
   };
 
   /* ---- Lernpfade ---- */
@@ -695,28 +718,21 @@ export default function WaagemodellApp() {
 
   /* ---- Selbstkontrolle ---- */
   const pruefen = () => {
+    if (loesung.error) { setMsg({ t: loesung.text, ok: false }); return; }
     if (!loesung.x) { setMsg({ t: tr("Für diese Aufgabe gibt es keine eindeutige Lösung.", "This task doesn’t have a unique solution."), ok: false }); return; }
-    const p = (s) => {
-      const m = String(s).replace(",", ".").trim();
-      if (!m) return null;
-      let v;
-      if (m.includes("/")) { const [a, b] = m.split("/"); v = Number(a) / Number(b); }
-      else v = Number(m);
-      return Number.isFinite(v) ? v : NaN;
-    };
-    const gx = p(guessX), gy = p(guessY);
+    const gx = zahl(guessX), gy = zahl(guessY);
     const brauchtY = !!loesung.y;
     if (gx === null || (brauchtY && gy === null)) {
       setMsg({ t: tr(`Trag deine Lösung erst in das Feld „meine Lösung ${ctx.sym.x} =${brauchtY ? `" und „${ctx.sym.y} ="` : "\u201c"} ein – dann vergleiche ich.`,
         `First enter your solution in the field “my solution ${ctx.sym.x} =${brauchtY ? `” and “${ctx.sym.y} =”` : "\u201d"} – then I’ll compare.`), ok: true });
       return;
     }
-    if (Number.isNaN(gx) || (gy !== null && Number.isNaN(gy))) {
+    if (gx === undefined || (brauchtY && gy === undefined)) {
       setMsg({ t: tr("Das kann ich nicht als Zahl lesen. Erlaubt sind zum Beispiel 3, −2, 1,5 oder 3/2.", "I can’t read that as a number. Allowed are, for example, 3, −2, 1.5 or 3/2."), ok: false });
       return;
     }
-    const okX = Math.abs(gx - fVal(loesung.x)) < 1e-9;
-    const okY = !brauchtY || Math.abs(gy - fVal(loesung.y)) < 1e-9;
+    const okX = fEq(gx, loesung.x);
+    const okY = !brauchtY || fEq(gy, loesung.y);
     if (okX && okY) {
       setMsg({ t: tr("Richtig – setze zur Sicherheit noch in die Ausgangsgleichung ein, die Probe steht rechts.", "Correct – to be sure, put it into the original equation; the check is on the right."), ok: true });
       setXv(fVal(loesung.x)); if (loesung.y) setYv(fVal(loesung.y)); setProbing(true); setZeigeLoesung(true);
@@ -724,84 +740,41 @@ export default function WaagemodellApp() {
   };
 
   /* ---- Arbeitsblatt ---- */
-  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const sheetHTML = (leer, mitLog) => {
-    const rows = scales.map((s) => `<h3>${tr("Waage", "Scale")} (${esc(s.label)})</h3><table>${s.prot.map((r) => `<tr><td class="eq">${esc(eqOf(r.L, r.R, ctx.sym))}</td><td class="op">${leer ? "" : (r.note ? (r.bad ? "⚠ " : "| ") + esc(noteStr(r.note, ctx.sym)) : "")}</td></tr>`).join("")}</table>`).join("");
-    const leerzeilen = leer ? `<table>${"<tr><td class='eq'>&nbsp;</td><td class='op'>|</td></tr>".repeat(6)}</table>` : "";
-    const logHTML = mitLog && log.length ? `<h3>${tr("Notierte Stolperstellen", "Recorded stumbling blocks")}</h3><ul>${log.map((l) => `<li><b>${esc(l.when)}</b> · ${esc(stolperName(l.kind))} · ${esc(l.eq)} — ${esc(l.t)}</li>`).join("")}</ul>` : "";
-    return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>${tr("Waagemodell – Arbeitsblatt", "Waagemodell – Worksheet")}</title>
-<style>body{font-family:Georgia,serif;color:#22312B;max-width:700px;margin:32px auto;padding:0 16px}
-h1{font-size:22px;border-bottom:2px solid #22312B;padding-bottom:6px}h3{margin:18px 0 4px;font-size:15px;color:#7A5B22}
-table{border-collapse:collapse;width:100%}td{padding:4px 0;font-family:Menlo,monospace;font-size:15px}
-td.eq{border-bottom:1px dotted #bbb}td.op{width:150px;color:#7A5B22;border-bottom:1px dotted #bbb;padding-left:12px}
-.meta{font-size:12px;color:#5A6B62}ul{font-size:13px;line-height:1.6}@media print{body{margin:0}}</style></head><body>
-<h1>${tr("Äquivalenzumformungen am Waagemodell", "Equivalence transformations on the balance scale")}</h1>
-<p class="meta">${tr("Kontext", "Context")}: ${esc(ctx.name)} · ${esc(ctx.story)}</p>
-<h3>${tr("Aufgabe", "Task")}</h3><p style="font-family:Menlo,monospace;font-size:17px">${task.map((t) => esc(eqOf(t.L, t.R, ctx.sym))).join("<br>")}</p>
-${task.map((t) => sachtext(t.L, t.R, ctx)).filter(Boolean).map((x) => `<p>${esc(x)}</p>`).join("")}
-${leer ? `<h3>${tr("Dein Rechenweg", "Your working")}</h3>` + leerzeilen : rows}
-<h3>${tr("Lösung", "Solution")}</h3><p style="font-family:Menlo,monospace">${leer ? "________________" : esc(loesung.text)}</p>
-${leer ? "" : (probe || []).map((p) => `<p class="meta">${tr("Probe", "Check")} ${esc(p.eq)}: ${p.l} = ${p.r} ${p.ok ? "✓" : "✗"}</p>`).join("")}
-${kalkuel ? `<p class="meta">${tr("Teile des Rechenwegs entstanden im Kalk\u00fclmodus, also ohne die Grenzen des Waagemodells.", "Parts of the working were done in symbolic mode, i.e. without the limits of the balance model.")}</p>` : ""}
-${logHTML}</body></html>`;
-  };
   const exportBusy = useRef(false);
   const sendPDF = async (makePDF) => {
     if (exportBusy.current) return;
     exportBusy.current = true;
-    setSheet(null);
     try {
       const result = await exportPDF(makePDF());
       setMsg({ t: result === "cancelled" ? tr("Export abgebrochen.", "Export cancelled.") : result === "requested" ? tr("PDF-Download angefordert.", "PDF download requested.") : tr("PDF an das Teilen-Menü übergeben.", "PDF handed to the share menu."), ok: true });
     } catch (e) {
-      if (e.name !== "AbortError") setMsg({ t: tr("PDF-Export fehlgeschlagen. Bitte erneut versuchen.", "PDF export failed. Please try again."), ok: false });
+      if (e?.name === "AbortError") setMsg({ t: tr("Export abgebrochen.", "Export cancelled."), ok: true });
+      else setMsg({ t: tr("PDF-Export fehlgeschlagen. Bitte erneut versuchen.", "PDF export failed. Please try again."), ok: false });
     } finally { exportBusy.current = false; }
   };
-  const download = (leer, mitLog) => sendPDF(() => {
-    const lines = [tr("Waagemodell - Arbeitsblatt", "Balance scale - Worksheet"), "", tr("Aufgabe", "Task"), ...task.map(t => eqOf(t.L,t.R,ctx.sym)), ""];
-    if (leer) lines.push(tr("Dein Rechenweg", "Your working"), ...Array(8).fill("________________________________________"));
-    else {
-      for (const sc of scales) {
-        lines.push(tr("Waage", "Scale") + " " + sc.label);
-        for (const r of sc.prot) lines.push(eqOf(r.L,r.R,ctx.sym) + (r.note ? " | " + noteStr(r.note,ctx.sym) : ""));
-      }
-      lines.push("", tr("Loesung", "Solution") + ": " + loesung.text);
-      if (mitLog) for (const l of log) lines.push(l.eq + " - " + l.t);
-    }
-    const wrapped = lines.flatMap(line => String(line).match(/.{1,75}/gu) || [""]);
-    const pages = []; for (let i=0;i<wrapped.length;i+=36) pages.push(wrapped.slice(i,i+36));
-    return pdfPages(pages);
-  });
+  const download = (leer, mitLog) => sendPDF(() => currentWorksheetPDF({
+    task: task.length ? task : scales.slice(0, mode === "lgs" ? 2 : 1),
+    scales, ctx, lang, leer, loesung, probe, kalkuel, log: mitLog ? log : [],
+  }));
   const exportSeries = level => sendPDF(() => worksheetPDF(series(level,8),lang));
 
   /* ---- Zustand in der Adresszeile ---- */
-  const codeF = (f) => (f.d === 1 ? String(f.n) : `${f.n}/${f.d}`);
-  const codePan = (p) => KIND.map((k) => codeF(p[k])).join(",");
-  const codeNote = (n) => {
-    if (!n) return "";
-    if (n.op === "add") return `a${n.kind}${n.n}`;
-    if (n.op === "mul") return `m${n.n}`;
-    if (n.op === "div") return `d${n.n}${n.frei ? "f" : ""}`;
-    if (n.op === "swap") return "s";
-    if (n.op === "addm") return `A${n.d.x},${n.d.y},${n.d.k}`;
-    if (n.op === "one") return `o${n.side}`;
-    return "";
-  };
-  const codeState = () => {
-    const teile = scales.map((sc) => sc.label + "!" + sc.prot.map((r) => `${codePan(r.L)}:${codePan(r.R)}${r.note ? "*" + codeNote(r.note) + (r.bad ? "!" : "") : ""}`).join(";"));
-    return [mode, phase, ctxKey, task.length, teile.join("~")].join("|");
-  };
   useEffect(() => {
-    if (typeof window === "undefined" || !window.history.replaceState) return;
-    if (!wiederhergestellt.current) return;
+    if (typeof window === "undefined" || !window.history.replaceState || !wiederhergestellt.current) return;
     try {
       const q = new URLSearchParams(window.location.search);
       q.delete("eq"); q.delete("eq2"); q.delete("ctx");
-      /* Lernpfad-Aufgaben nicht in die Adresszeile: ein Neuladen würde sie sonst
-         im freien Arbeiten mit „Lösung anzeigen“ wiederherstellen. */
-      const encoded = lp ? "" : codeState();
-      if (!encoded || encoded.length > 250000) q.delete("st"); else q.set("st", encoded);
-      window.history.replaceState(window.history.state || { waage: 1 }, "", `${window.location.pathname}?${q.toString()}`);
+      const encoded = lp ? "" : encodeState({ mode, phase, ctxKey, taskLen: task.length, scales });
+      if (Capacitor.isNativePlatform()) {
+        if (!lp) {
+          try { if (encoded) window.localStorage.setItem(STATE_STORAGE_KEY, encoded); } catch (e) { /* Speicher nicht verfügbar */ }
+        }
+        q.delete("st");
+      } else if (encoded) q.set("st", encoded);
+      else q.delete("st");
+      if (!lp && !encoded) setMsg({ t: tr("Dieser lange Rechenstand kann nicht vollständig gespeichert werden.", "This long working session cannot be saved in full."), ok: false });
+      const query = q.toString();
+      window.history.replaceState(window.history.state || { waage: 1 }, "", window.location.pathname + (query ? `?${query}` : ""));
     } catch (e) { /* Adresszeile nicht änderbar */ }
   }, [scales, phase, mode, ctxKey, task, lp]);
 
@@ -831,31 +804,56 @@ ${logHTML}</body></html>`;
   useEffect(() => {
     try {
       const q = new URLSearchParams(startSuche.current);
-      const st = q.get("st");
+      const explicit = q.has("st") || q.has("eq") || q.has("eq2");
+      let st = q.get("st");
+      if (!explicit && Capacitor.isNativePlatform()) {
+        try { st = window.localStorage.getItem(STATE_STORAGE_KEY); } catch (e) { /* kein Speicher */ }
+      }
       if (st) {
         const d = decodeState(st);
+        const feature = blockedLinkFeature(d.mode, d.ctxKey, V.voll);
+        if (feature === "lgs") { wiederhergestellt.current = true; setSeite("arbeit"); frei(feature); return; }
         setScales(d.scales); setMode(d.mode); setPhase(d.phase);
-        if (Object.hasOwn(CONTEXTS, d.ctxKey)) setCtxKey(d.ctxKey);
+        if (!feature && Object.hasOwn(CONTEXTS, d.ctxKey)) setCtxKey(d.ctxKey);
+        // Negative und gebrochene gespeicherte Terme müssen wieder bearbeitbar sein.
+        const terms = d.scales.flatMap(sc => [sc.L, sc.R]);
+        setAnti(terms.some(p => KIND.some(k => p[k].n < 0)));
+        setKalkuel(terms.some(p => KIND.some(k => p[k].d !== 1)));
         setTask(d.taskLen ? d.scales.slice(0, d.taskLen).map((sc) => ({ L: sc.prot[0].L, R: sc.prot[0].R })) : []);
-        setActiveId(d.scales[0].id); setPast([]);
-        setMsg({ t: tr("Stand aus der Adresszeile wiederhergestellt.", "Restored your work from the address bar."), ok: true });
+        setActiveId(d.scales[0].id); setPast([]); setFuture([]); setPartnerId(null);
+        setMsg({ t: explicit ? tr("Stand aus der Adresszeile wiederhergestellt.", "Restored your work from the address bar.") : tr("Letzten Rechenstand wiederhergestellt.", "Restored your last work."), ok: true });
         wiederhergestellt.current = true;
         return;
       }
       const e1 = q.get("eq"), e2 = q.get("eq2"), c = q.get("ctx");
-      if (c && Object.hasOwn(CONTEXTS, c)) setCtxKey(c);
       wiederhergestellt.current = true;
       if (!e1) return;
+      const feature = blockedLinkFeature(e2 ? "lgs" : "einzeln", c, V.voll);
+      if (feature === "lgs") { setSeite("arbeit"); frei(feature); return; }
+      if (!feature && c && Object.hasOwn(CONTEXTS, c)) setCtxKey(c);
       const parsed = (e2 ? [e1, e2] : [e1]).map(parseEquation);
       const fertig = parsed.map((pp) => (representable(pp.L, pp.R) ? pp : repairSteps(pp.L, pp.R)));
       setup(fertig.map((pp) => ({ L: pp.L, R: pp.R })), e2 ? "lgs" : "einzeln");
       setEq1(e1); if (e2) setEq2(e2);
-      setMsg({ t: tr("Aufgabe aus dem Link geladen.", "Task loaded from the link."), ok: true });
+      setMsg({ t: feature === "kontext" ? tr("Aufgabe im Algebra-Kontext geladen. Der Sachkontext gehört zur Vollversion.", "Task loaded in the algebra context. Real-life contexts are part of the full version.") : tr("Aufgabe aus dem Link geladen.", "Task loaded from the link."), ok: true });
     } catch (err) {
       wiederhergestellt.current = true;
       setMsg({ t: tr(`Der Link lässt sich nicht lesen: ${err.message || err}`, `The link can’t be read: ${err.message || err}`), ok: false });
     }
   }, []);
+
+  // Kaufstatus kann sich während der Sitzung ändern (z. B. Erstattung).
+  useEffect(() => {
+    if (V.voll) return;
+    if (ctxKey !== "algebra") setCtxKey("algebra");
+    if (presenting) setPresenting(false);
+    if (showTeacher) setShowTeacher(false);
+    if (lp && lpStation?.index > 0) lpUebersicht();
+    else if (!lp && mode === "lgs") {
+      setup([{ L: P(), R: P() }], "einzeln", "bauen");
+      setMsg({ t: tr("Gleichungssysteme gehören zur Vollversion.", "Systems of equations are part of the full version."), ok: false });
+    }
+  }, [V.voll, ctxKey, presenting, showTeacher, lp, mode]);
 
   const gefunden = loesung.x && Math.abs(fVal(loesung.x) - xv) < 1e-9 && (!loesung.y || Math.abs(fVal(loesung.y) - yv) < 1e-9);
   const goFullscreen = () => {
@@ -889,9 +887,11 @@ ${logHTML}</body></html>`;
   useEffect(() => {
     if (Capacitor.getPlatform() !== "android") return;
     const back = () => {
-      if (gesperrt) setGesperrt(null);
+      if (dragRef.current) { dragRef.current = null; setDragView(null); setHot(null); }
       else if (presenting) setPresenting(false);
-      else if (sheet) setSheet(null);
+      else if (stage) setStage(null);
+      else if (gesperrt && panel === "vollversion") { setGesperrt(null); setPanel(null); }
+      else if (pending) setPending(null);
       else if (share) setShare(null);
       else if (showTeacher) setShowTeacher(false);
       else if (panel) setPanel(null);
@@ -906,7 +906,7 @@ ${logHTML}</body></html>`;
   useEffect(() => {
     const key = (e) => {
       const imFeld = e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
-      if (e.key === "z" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); undo(); }
+      if (!imFeld && e.key.toLowerCase() === "z" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
       if (e.key === "Escape" && presenting) setPresenting(false);
       // Pfeiltasten nur in der Präsentation, sonst kollidieren sie mit der
       // Tastaturnavigation durch die Spielsteine.
@@ -1121,11 +1121,12 @@ ${logHTML}</body></html>`;
                   {Object.values(FUNKTIONEN).map((f) => <li key={f}>{f}</li>)}
                 </ul>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button style={btn({ background: C.ok, color: "#fff", borderColor: C.ok, opacity: V.beschaeftigt ? 0.6 : 1 })} disabled={V.beschaeftigt || !V.verfuegbar} onClick={V.kaufen}>
+                  <button style={btn({ background: C.ok, color: "#fff", borderColor: C.ok, opacity: V.beschaeftigt ? 0.6 : 1 })} disabled={V.beschaeftigt || !V.verfuegbar || !V.preis} onClick={V.kaufen}>
                     <Sparkles size={12} style={{ display: "inline" }} /> {tr("Vollversion kaufen", "Buy full version")}{V.preis ? ` · ${V.preis}` : ""}</button>
                   <button style={btn({ opacity: V.beschaeftigt ? 0.6 : 1 })} disabled={V.beschaeftigt || !V.verfuegbar} onClick={V.wiederherstellen}>{tr("Kauf wiederherstellen", "Restore purchase")}</button>
                   <button style={btn()} onClick={() => setPanel(null)}>{tr("schließen", "close")}</button>
                 </div>
+                {V.verfuegbar && !V.preis && <p role="status" style={{ color: C.ink2 }}>{tr("Der Preis ist momentan nicht verfügbar. Bitte versuche es später erneut. Einen früheren Kauf kannst du weiterhin wiederherstellen.", "The price is currently unavailable. Try again later. You can still restore a previous purchase.")}</p>}
                 {!V.verfuegbar && <p role="status" style={{ color: C.neg }}>{tr("Der Kaufdienst ist derzeit nicht verfügbar. Bitte starte die App später erneut.", "The purchase service is currently unavailable. Please restart the app later.")}</p>}
                 <p style={{ margin: "8px 0 0", fontSize: 12.5, color: C.ink2 }}>{tr("Einmaliger Kauf, kein Abo, keine Werbung. Bezahlt wird über Apple; die App erfährt nur, ob die Vollversion gekauft ist. Auf einem neuen Gerät genügt „Kauf wiederherstellen“.", "One-time purchase, no subscription, no ads. Payment is handled by Apple; the app only learns whether the full version has been bought. On a new device, just tap “Restore purchase”.")}</p>
               </>}
@@ -1164,7 +1165,7 @@ ${logHTML}</body></html>`;
           </div>
         )}
 
-        {showTeacher && !presenting && (
+        {V.voll && showTeacher && !presenting && (
           <div style={{ ...card, marginBottom: 12 }}>
             <div style={eyebrow}>{tr("Stolperstellen in dieser Sitzung", "Stumbling blocks in this session")}</div>
             {log.length === 0 ? <div style={{ fontSize: 13, color: C.ink2 }}>{tr("Noch nichts notiert. Hier sammeln sich typische Fehlversuche: einseitiges Verändern, Hinüberschieben, zu viel wegnehmen, nicht aufgehende Teilungen, falsche Lösungen.", "Nothing recorded yet. Typical mistakes collect here: changing one side only, moving pieces across, taking away too much, divisions that don’t work out, wrong solutions.")}</div> : (
@@ -1197,7 +1198,6 @@ ${logHTML}</body></html>`;
               <span>{tr("PDF-Aufgabenserie (8 Aufgaben + Lösungsblatt)", "PDF exercise set (8 tasks + answer sheet)")}</span>
               {LEVELS.map(l => <button key={l.id} style={btn()} onClick={() => exportSeries(l.id)}>{l.name}</button>)}
             </div>
-            {sheet && <textarea readOnly value={sheet} onFocus={(e) => e.target.select()} style={{ width: "100%", height: 120, marginTop: 8, fontFamily: MONO, fontSize: 11, padding: 8, border: `1px solid ${C.grid}`, borderRadius: 6 }} />}
           </div>
         )}
 
@@ -1451,7 +1451,7 @@ ${logHTML}</body></html>`;
               {!lp && !zeigeProt && zeigeLoesung && (
                 <div style={{ marginTop: 8, fontFamily: MONO, fontSize: 13 }}>
                   {tr("Lösung", "Solution")}: <strong>{loesung.text}</strong>
-                  {probe && loesung.x && probe.map((pr) => <div key={pr.i} style={{ fontSize: 12, color: C.ink2 }}>{tr("Probe", "Check")} {pr.eq}: {pr.l} = {pr.r} {pr.ok ? "✓" : "✗"}</div>)}
+                  {probe && loesung.x && probe.map((pr) => <div key={pr.i} style={{ fontSize: 12, color: C.ink2 }}>{tr("Probe", "Check")} {pr.eq}: {pr.l} {pr.ok ? "=" : "≠"} {pr.r} {pr.ok ? "✓" : "✗"}</div>)}
                 </div>
               )}
             </div>
@@ -1491,17 +1491,17 @@ ${logHTML}</body></html>`;
                     };
                     return (
                       <div key={i} className="flex" style={{ fontFamily: MONO, fontSize: 14 * zP, lineHeight: 1.8, color: live ? C.ink : C.ink2 }}>
-                        <span style={{ flex: 1, whiteSpace: "nowrap" }}>{seite(r.L, "L")} = {seite(r.R, "R")}</span>
+                        <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{seite(r.L, "L")} = {seite(r.R, "R")}</span>
                         {r.note && <span style={{ color: r.bad ? C.neg : C.brassDark, paddingLeft: 12, whiteSpace: "nowrap" }}>{r.bad ? "⚠ " : "| "}{noteStr(r.note, ctx.sym)}</span>}
                       </div>
                     );
                   })}
                   {s.anker && (() => {
                     const az = anzeige(s), rel = relation(s.L, s.R, az.x, az.y);
-                    const dL = !panEmpty(panSub(s.L, s.anker.L)), dR = !panEmpty(panSub(s.R, s.anker.R));
+                    const dL = KIND.some(k => !fEq(s.L[k], s.anker.L[k])), dR = KIND.some(k => !fEq(s.R[k], s.anker.R[k]));
                     return (
                       <div className="flex" data-ungleichung style={{ fontFamily: MONO, fontSize: 14 * zP, lineHeight: 1.8, color: C.neg }}>
-                        <span style={{ flex: 1, whiteSpace: "nowrap" }}>{eqOf(s.L, s.R, ctx.sym).replace(" = ", ` ${rel} `)}</span>
+                        <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{eqOf(s.L, s.R, ctx.sym).replace(" = ", ` ${rel} `)}</span>
                         <span style={{ paddingLeft: 12, whiteSpace: "nowrap" }}>⚠ {dL && dR ? tr("ungleich verändert", "changed unequally") : dL ? tr("nur links verändert", "left side only") : tr("nur rechts verändert", "right side only")}</span>
                       </div>
                     );
@@ -1521,7 +1521,7 @@ ${logHTML}</body></html>`;
                     <button style={btn()} onClick={() => setZeigeLoesung(true)}><Eye size={11} style={{ display: "inline" }} /> {tr("Lösung anzeigen", "Show solution")}</button>
                   </div>}
               {!lp && phase === "umformen" && zeigeLoesung && probe && loesung.x && probe.map((p) => (
-                <div key={p.i} style={{ fontFamily: MONO, fontSize: 12 * zP, color: C.ink2 }}>{tr("Probe", "Check")} {p.eq}: {p.l} = {p.r} {p.ok ? "✓" : "✗"}</div>
+                <div key={p.i} style={{ fontFamily: MONO, fontSize: 12 * zP, color: C.ink2 }}>{tr("Probe", "Check")} {p.eq}: {p.l} {p.ok ? "=" : "≠"} {p.r} {p.ok ? "✓" : "✗"}</div>
               ))}
             </div>
           </div>}
