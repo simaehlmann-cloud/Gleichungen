@@ -85,3 +85,28 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 @media (max-width: 340px) { .start-bloecke { grid-template-columns: minmax(0, 1fr); } .start-block { min-width: 0; } }
 @media print { body { background: white; } }
+
+/* Update 08 – direkte, bewusst umschaltbare Interaktion an der Waage. */
+.waage-lasso { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.waage-lasso * { touch-action: none; }
+.waage-lasso-linie { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 4; }
+.waage-lasso [data-group-id] { position: relative; cursor: crosshair !important; }
+.waage-lasso [data-group-mark] { outline: 2px solid #2459a6; outline-offset: 2px; }
+.waage-lasso [data-group-mark="?"] { outline-style: dashed; }
+.waage-lasso [data-group-mark]::after { content: attr(data-group-mark); position: absolute; right: -5px; top: -7px; background: #2459a6; color: white; font: bold 10px/16px system-ui,sans-serif; min-width: 16px; height: 16px; border-radius: 9px; text-align:center; pointer-events:none; z-index: 2; }
+.waage-gruppenkarte, .waage-werkzeugleiste { display: grid; gap: 8px; padding: 10px; margin: 8px 0; border: 1px solid #9db4cf; border-radius: 12px; background: #f2f7ff; color: #22312b; font-size: 13px; }
+.waage-gruppenstatus { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap:8px; }
+.waage-gruppenstatus > div { background:#fff; border:1px solid #c0cfe0; padding:8px; border-radius:7px; overflow-wrap:anywhere; }
+.waage-werkzeuge, .waage-auto-teilen { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.waage-werkzeugleiste { display:flex; flex-wrap:wrap; align-items:center; }
+.waage-werkzeugleiste button, .waage-werkzeuge button, .waage-rechenmenue { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:44px; padding:6px 10px; font:inherit; border:1px solid #536e89; color:#22312b; background:#fff; border-radius:8px; cursor:pointer; }
+.waage-werkzeugleiste button[aria-pressed="true"], .waage-werkzeuge .waage-werkzeug-primaer { background:#2459a6; color:white; border-color:#2459a6; }
+.waage-werkzeuge button:disabled, .waage-werkzeugleiste button:disabled { opacity:.48; cursor:default; }
+.waage-auto-teilen { flex-basis:100%; }
+.waage-auto-teilen button { min-width:44px; }
+.waage-rechenmenue { width:100%; justify-content:space-between; font-weight:700; }
+
+.waage-lasso[data-gruppen-bereit="1"] [data-group-mark]:not([data-group-mark="1"]) { opacity: .43; }
+.waage-lasso[data-gruppen-bereit="1"] [data-group-mark="1"] { outline-color: #25643a; }
+.waage-lasso[data-gruppen-bereit="1"] [data-group-mark="1"]::after { background: #25643a; }
+.waage-gruppe-loesen { min-height: 44px; margin-top: 5px; background: #fff; color: #234566; border: 1px solid #536e89; border-radius: 6px; padding: 5px; font: inherit; }

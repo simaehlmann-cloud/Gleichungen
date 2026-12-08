@@ -16,18 +16,23 @@ import { exportPDF, exitAndroid } from "./lib/exportPDF.js";
 import { series, worksheetPDF, currentWorksheetPDF } from "./lib/worksheet.js";
 import { decodeState, encodeState, STATE_STORAGE_KEY, blockedLinkFeature } from "./lib/stateCodec.js";
 import { parseEquation } from "./lib/parser.js";
-import { representable, repairSteps, levelValues, mkScale, withStep, resetUid, einseitig, relation } from "./lib/model.js";
+import { representable, repairSteps, levelValues, mkScale, withStep, resetUid, einseitig, relation, panSub } from "./lib/model.js";
 import { MELDUNGEN, CONTEXTS, sachtext } from "./lib/texts.js";
 import { STILE, STIL_KEYS, stilOf, stilLaden, stilSpeichern } from "./lib/stile.js";
 import { useVollversion, FUNKTIONEN } from "./lib/vollversion.js";
 import { A1, A2, LEVELS, genTask, genNeg } from "./lib/tasks.js";
 import { Piece } from "./components/Piece.jsx";
 import { Waage } from "./components/Waage.jsx";
+import { Gruppieren } from "./components/Gruppieren.jsx";
+import { pruefeGruppen } from "./lib/gruppieren.js";
 import { Startseite, Ueber, Rechtliches } from "./components/Startseite.jsx";
 import { LernpfadUebersicht, LernpfadLeiste } from "./components/Lernpfad.jsx";
 import { STATIONEN, bewerte, pruefeVorstufe, loese, loesungsText, zahl } from "./lib/lernpfade.js";
 import * as Fortschritt from "./lib/fortschritt.js";
 import { tr, useSprache, locale } from "./lib/i18n.js";
+
+const BEDIEN_KEY = "waagemodell-bedienmodus";
+const bedienLaden = () => { try { const v = window.localStorage.getItem(BEDIEN_KEY); if (["guided","group","classic"].includes(v)) return v; } catch {} return "guided"; };
 
 /* Kurznamen der Stolperstellen für die Lehrkraft-Übersicht (deutsch: wie bisher der Schlüssel) */
 const STOLPER_EN = {
@@ -47,9 +52,12 @@ export default function WaagemodellApp() {
   const [partnerId, setPartnerId] = useState(null);
   const [anti, setAnti] = useState(false);
   const [showY, setShowY] = useState(false);
-  /* Standard: ein Zug wirkt nur auf die Schale, auf der er passiert (die Waage
-     kippt, es entsteht eine Ungleichung). "coupled" = automatisch beidseitig. */
-  const [coupled, setCoupled] = useState(false);
+  /* Geführtes Arbeiten ist die Voreinstellung. Klassisch erhält freie einseitige Züge. */
+  const [bedienmodus, setBedienmodus] = useState(bedienLaden);
+  const [coupled, setCoupled] = useState(() => bedienLaden() !== "classic");
+  const [gruppenWerkzeug, setGruppenWerkzeug] = useState(false);
+  const [rechenOffen, setRechenOffen] = useState(() => bedienLaden() === "classic");
+  const bedienWaehlen = (m) => { setBedienmodus(m); setCoupled(m !== "classic"); setGruppenWerkzeug(m === "group"); setRechenOffen(m === "classic"); try { window.localStorage.setItem(BEDIEN_KEY,m); } catch {} };
   const [ctxKey, setCtxKey] = useState("algebra");
   const [xv, setXv] = useState(1);
   const [yv, setYv] = useState(1);
@@ -140,6 +148,11 @@ export default function WaagemodellApp() {
   const zeigeWaage = (!presenting || ansicht !== "protokoll") && !waageVerdeckt;
   const zeigeProt = presenting ? ansicht !== "waage" : rechtsJetzt;
   const offen = scales.some((sc) => sc.anker);
+  const gruppenMoeglich = phase === "umformen" && !nurProbieren && zeigeWaage && !presenting && !offen && !stage;
+  const gruppenAktiv = gruppenWerkzeug && gruppenMoeglich;
+  useEffect(() => { if (!gruppenMoeglich) setGruppenWerkzeug(false); }, [gruppenMoeglich]);
+  useEffect(() => { setGruppenWerkzeug(bedienmodus === "group" && gruppenMoeglich); }, [seite, lp?.stationId, phase, task, bedienmodus]);
+  useEffect(() => { if (lp) setRechenOffen(true); }, [lp?.stationId]);
   const alleinstehend = presenting && ansicht !== "beides";
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const z = useMemo(() => {
@@ -323,10 +336,41 @@ export default function WaagemodellApp() {
   };
 
   /* ---- Teilen & Vervielfachen als Handlung ---- */
-  const startStage = (type) => {
+  // Hilfestellung für einen noch nicht abgeschlossenen einseitigen Zug.
+  const spiegelbar = (s) => {
+    if (!s?.anker) return null;
+    try {
+      const dL=panSub(s.L,s.anker.L), dR=panSub(s.R,s.anker.R);
+      if (panEmpty(dL) === panEmpty(dR)) return null;
+      const side=panEmpty(dL)?"L":"R", d=side==="L"?dR:dL;
+      if (!KIND.every(k=>isInt(d[k]))) return null;
+      const p=panAdd(s[side],d);
+      if (!anti && !kalkuel && KIND.some(k=>fVal(p[k])<0)) return null;
+      return {side,d};
+    } catch (e) { if (!(e instanceof RangeError)) throw e; return null; }
+  };
+  const spiegeln = () => {
+    try {
+      const r=spiegelbar(active); if (!r) return;
+      const erg=einseitig(active,r.side,r.d);
+      if (erg.art!=="aequivalent") return;
+      commit(scales.map(v=>v.id===active.id?erg.scale:v),{t:tr("Jetzt ist auf beiden Seiten dasselbe passiert. Das ist eine Äquivalenzumformung.","Now both pans have changed in the same way. This is an equivalence transformation."),ok:true});
+    } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({t:e.message,ok:false}); }
+  };
+  const gruppenAnwenden = (id, gruppen) => {
+    try {
+      const s = scales.find(v => v.id === id);
+      if (!gruppenMoeglich || !s || s.id !== active.id) return;
+      const r = pruefeGruppen(s, gruppen);
+      if (!r.ok) { setMsg({t:tr("Die Haufen passen noch nicht.","The piles do not match yet."),ok:false}); return; }
+      commit(scales.map(v=>v.id===id?withStep(v,r.L,r.R,{op:"div",n:r.n}):v), {t:tr(`Richtig! Auf beiden Seiten bleibt ein Haufen. Du hast durch ${r.n} geteilt.`,`Correct! One pile remains on each pan. You divided by ${r.n}.`),ok:true});
+      setGruppenWerkzeug(false);
+    } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({t:e.message,ok:false}); }
+  };
+  const startStage = (type, anzahl = amtSplit) => {
     try {
     if (offen) { setMsg({ t: meldung("erst-ausgleichen"), ok: false }); return; }
-    const n = amtSplit;
+    const n = anzahl;
     if (type === "div") {
       const teilbar = [active.L, active.R].every((p) => KIND.every((k) => isInt(fDiv(p[k], F(n)))));
       if (!teilbar) {
@@ -363,9 +407,10 @@ export default function WaagemodellApp() {
   const dragRef = useRef(null);
   const [dragView, setDragView] = useState(null);
   const [hot, setHot] = useState(null);
+  useEffect(() => { if (gruppenAktiv && dragRef.current) { dragRef.current=null; setDragView(null); setHot(null); } }, [gruppenAktiv]);
   const startDrag = (e, kind, from, sign = 1, menge = 1) => {
     e.preventDefault(); e.stopPropagation();
-    if (nurProbieren || dragRef.current) return;
+    if (nurProbieren || gruppenAktiv || dragRef.current) return;
     dragRef.current = { kind, from, sign, menge, pointerId: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false };
     setDragView({ kind, sign, menge, from, x: e.clientX, y: e.clientY });
   };
@@ -399,19 +444,19 @@ export default function WaagemodellApp() {
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
     return () => { rand = 0; if (raf) cancelAnimationFrame(raf); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
-  }, [dragView, scales, coupled, anti, activeId, ctxKey, phase, stage]);
+  }, [dragView, scales, coupled, anti, activeId, ctxKey, phase, stage, gruppenAktiv]);
 
   const pieceActivate = (kind, from) => {
-    if (nurProbieren) return;
+    if (nurProbieren || gruppenAktiv) return;
     const m = 1; /* Tastatur wie Tippen: ein Teil */
     if (phase === "bauen") buildDrop(from.scaleId, from.side, kind, -from.sign * m);
-    else if (coupled) bothSides(from.scaleId, kind, -from.sign * m);
+    else if (coupled && !scales.find(s=>s.id===from.scaleId)?.anker) bothSides(from.scaleId, kind, -from.sign * m);
     else oneSide(from.scaleId, from.side, kind, -from.sign * m);
   };
   const trayActivate = (kind, sign) => {
-    if (nurProbieren) return;
+    if (nurProbieren || gruppenAktiv) return;
     if (phase === "bauen") buildDrop(activeId, activeSide, kind, sign);
-    else if (coupled) bothSides(activeId, kind, sign);
+    else if (coupled && !active.anker) bothSides(activeId, kind, sign);
     else oneSide(activeId, activeSide, kind, sign);
   };
 
@@ -448,12 +493,13 @@ export default function WaagemodellApp() {
   const buildDrop = (id, side, kind, n) => buildApply(id, [{ side, kind, n }]);
 
   function handleDrop(d, target) {
+    if (gruppenAktiv) return;
     if (stage) { setMsg({ t: tr("Erst den Teilen-Schritt abschließen oder abbrechen.", "Finish or cancel the splitting step first."), ok: false }); return; }
     const bauen = phase === "bauen";
     const fromPan = d.from !== "tray";
     const m = d.menge || 1;
     const take = (mm = m) => (bauen ? buildDrop(d.from.scaleId, d.from.side, d.kind, -d.from.sign * mm)
-      : coupled ? bothSides(d.from.scaleId, d.kind, -d.from.sign * mm)
+      : coupled && !scales.find(s=>s.id===d.from.scaleId)?.anker ? bothSides(d.from.scaleId, d.kind, -d.from.sign * mm)
         : oneSide(d.from.scaleId, d.from.side, d.kind, -d.from.sign * mm));
     /* Tippen nimmt immer genau ein Teil – auch aus einem Zehnerbündel. Nur
        Ziehen bewegt das ganze Bündel. Sonst kämen x + 9 = 21 nicht zum Ziel. */
@@ -477,7 +523,7 @@ export default function WaagemodellApp() {
       return;
     }
     if (bauen) buildDrop(scaleId, side, d.kind, d.sign * m);
-    else if (coupled) bothSides(scaleId, d.kind, d.sign * m);
+    else if (coupled && !scales.find(s=>s.id===scaleId)?.anker) bothSides(scaleId, d.kind, d.sign * m);
     else oneSide(scaleId, side, d.kind, d.sign * m);
   }
 
@@ -662,7 +708,7 @@ export default function WaagemodellApp() {
       setMsg({ t: tr("Zieh Teile aus der Kiste auf die Schalen – jede Seite für sich. Die Gleichung entsteht mit.", "Drag pieces from the box onto the pans – one side at a time. The equation builds up as you go."), ok: true });
       setAnti(false); setProbieren(false); setProbing(false); setWaageHilfe(false);
     }
-    setLp(null); setLpAuswahl(auswahl); setSeite("lernpfade"); setPanel(null); setPresenting(false);
+    setCoupled(bedienmodus !== "classic"); setRechenOffen(bedienmodus === "classic"); setLp(null); setLpAuswahl(auswahl); setSeite("lernpfade"); setPanel(null); setPresenting(false);
   };
   const lpVorstufe = (eingaben) => {
     if (!lp || lp.stufe !== "vor") return;
@@ -889,6 +935,7 @@ export default function WaagemodellApp() {
     const back = () => {
       if (dragRef.current) { dragRef.current = null; setDragView(null); setHot(null); }
       else if (presenting) setPresenting(false);
+      else if (gruppenAktiv) setGruppenWerkzeug(false);
       else if (stage) setStage(null);
       else if (gesperrt && panel === "vollversion") { setGesperrt(null); setPanel(null); }
       else if (pending) setPending(null);
@@ -907,7 +954,8 @@ export default function WaagemodellApp() {
     const key = (e) => {
       const imFeld = e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
       if (!imFeld && e.key.toLowerCase() === "z" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
-      if (e.key === "Escape" && presenting) setPresenting(false);
+      if (e.key === "Escape" && gruppenAktiv) setGruppenWerkzeug(false);
+      else if (e.key === "Escape" && presenting) setPresenting(false);
       // Pfeiltasten nur in der Präsentation, sonst kollidieren sie mit der
       // Tastaturnavigation durch die Spielsteine.
       if (imFeld || !presenting) return;
@@ -916,7 +964,7 @@ export default function WaagemodellApp() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [presenting, past, future, scales]);
+  }, [presenting, past, future, scales, gruppenAktiv]);
 
   /* ---- UI ---- */
   /* Die Kiste passt sich dem Stil der Waage an. */
@@ -1078,12 +1126,17 @@ export default function WaagemodellApp() {
               </div>
             </div>
             <div>
+              <div style={eyebrow}>{tr("Wie möchtest du umformen?", "How do you want to transform?")}</div>
+              <div className="waage-werkzeuge" role="group" aria-label={tr("Bedienmodus", "Interaction mode")}>
+                {[["guided",tr("Geführt", "Guided")],["group",tr("Gruppieren", "Grouping")],["classic",tr("Klassisch", "Classic")]].map(([m,label])=><button key={m} style={chip(bedienmodus===m)} aria-pressed={bedienmodus===m} onClick={()=>bedienWaehlen(m)}>{label}</button>)}
+              </div>
+              <p style={{fontSize:12,margin:"4px 0 10px"}}>{bedienmodus==="classic"?tr("Freie einseitige Züge und Rechenmenü.","Free one-sided moves and calculation menu."):bedienmodus==="group"?tr("Haufen markieren und teilen; Bewegen wirkt beidseitig.","Mark and split piles; moving affects both pans."):tr("Beim Bewegen verändert die App beide Seiten gleich. Gruppieren ist jederzeit möglich.","Moving changes both pans equally. Grouping is always available.")}</p>
               <div style={eyebrow}>{tr("Erweiterungen", "Extras")}</div>
               <div className="flex flex-wrap items-center gap-2">
                 <button style={chip(anti)} onClick={() => setAnti(!anti)} title={tr("Rote Antikugeln: eine Kugel und eine Antikugel heben sich auf", "Red anti-balls: a ball and an anti-ball cancel each other out")}>{tr("Antikugeln", "Anti-balls")} {anti ? tr("an", "on") : tr("aus", "off")}</button>
                 {mode !== "lgs" && <button style={chip(showY)} onClick={() => setShowY(!showY)} title={tr("Stellt zusätzlich y-Blöcke bereit", "Also provides y-blocks")}>{tr("y-Blöcke", "y-blocks")} {showY ? tr("an", "on") : tr("aus", "off")}</button>}
                 <button style={chip(kalkuel)} onClick={() => setKalkuel(!kalkuel)} title={tr("Rechnen ohne die Grenzen des Waagemodells", "Calculating without the limits of the scale model")}>{tr("Kalkül", "Symbolic")} {kalkuel ? tr("an", "on") : tr("aus", "off")}</button>
-                <button style={chip(coupled)} onClick={() => setCoupled(!coupled)} title={tr("An: Ein Tippen auf ein Teil nimmt es auf beiden Seiten zugleich weg. Aus: Jeder Zug wirkt nur auf eine Schale, die Waage kippt.", "On: tapping a piece takes it away on both sides at once. Off: every move affects one pan only and the scale tips.")}>
+                <button style={chip(coupled)} onClick={() => { setCoupled(!coupled); }} title={tr("An: Ein Tippen auf ein Teil nimmt es auf beiden Seiten zugleich weg. Aus: Jeder Zug wirkt nur auf eine Schale, die Waage kippt.", "On: tapping a piece takes it away on both sides at once. Off: every move affects one pan only and the scale tips.")}>
                   {coupled ? <Link2 size={12} style={{ display: "inline" }} /> : <Link2Off size={12} style={{ display: "inline" }} />} {tr("Automatisch beidseitig", "Both sides automatically")} {coupled ? tr("an", "on") : tr("aus", "off")}</button>
               </div>
             </div>
@@ -1232,15 +1285,16 @@ export default function WaagemodellApp() {
             {zeigeWaage && <div className="flex flex-wrap" style={{ gap: 8 }}>
               {scales.map((s, idx) => {
                 const az = anzeige(s);
-                return (
-                <div key={s.id} style={{ flex: `1 1 ${400 * z}px` }}>
-                  <Waage scale={s} xv={az.x} yv={az.y} hint={az.hint} z={z} ctx={ctx} stil={stilJetzt} ohneLabel={scales.length === 1} hot={hot} stage={stage}
-                    drag={dragView} coupled={coupled && phase === "umformen"} hl={hl} setHl={setHl} enter={enter}
+                const renderWaage = (groupMarks = null) => <Waage groupMarks={groupMarks} scale={s} xv={az.x} yv={az.y} hint={az.hint} z={z} ctx={ctx} stil={stilJetzt} ohneLabel={scales.length === 1} hot={hot} stage={stage}
+                    drag={dragView} coupled={coupled && phase === "umformen" && !s.anker} hl={hl} setHl={setHl} enter={enter}
                     broken={!!s.anker || s.prot.some((r) => r.bad)} phase={phase} kalkuel={kalkuel}
                     active={scales.length > 1 && s.id === activeId}
                     onFocus={() => setActiveId(s.id)}
                     onPieceDown={(e, kind, from) => { setActiveId(s.id); startDrag(e, kind, from, from.sign, from.menge || 1); }}
-                    onPieceActivate={(kind, from) => { setActiveId(s.id); pieceActivate(kind, from); }} />
+                    onPieceActivate={(kind, from) => { setActiveId(s.id); pieceActivate(kind, from); }} />;
+                return (
+                <div key={s.id} style={{ flex: `1 1 ${400 * z}px`, minWidth: 0 }}>
+                  {gruppenAktiv && s.id === active.id ? <Gruppieren scale={s} ctx={ctx} onApply={gruppenAnwenden} onClose={()=>setGruppenWerkzeug(false)}>{renderWaage}</Gruppieren> : renderWaage()}
                   {idx >= (task.length || (mode === "lgs" ? 2 : 1)) && (
                     <div style={{ textAlign: "center", marginTop: -6 }}>
                       <button style={btn({ padding: "2px 8px", color: C.ink2 })}
@@ -1270,6 +1324,16 @@ export default function WaagemodellApp() {
               })}
             </div>}
 
+            {phase === "umformen" && zeigeWaage && !nurProbieren && !presenting && <div className="waage-werkzeugleiste" role="group" aria-label={tr("Werkzeuge an der Waage","Scale tools")}>
+              <button type="button" aria-pressed={!gruppenAktiv} onClick={()=>setGruppenWerkzeug(false)}>{tr("Bewegen / Wegnehmen","Move / remove")}</button>
+              <button type="button" aria-pressed={gruppenAktiv} disabled={!gruppenMoeglich} onClick={()=>setGruppenWerkzeug(!gruppenAktiv)}><Scissors size={15}/>{tr("Haufen markieren","Mark piles")}</button>
+              {bedienmodus!=="classic" && <button type="button" aria-pressed={coupled} onClick={()=>{setGruppenWerkzeug(false);setCoupled(!coupled);}}>{coupled?tr("Beide Seiten gemeinsam","Both pans together"):tr("Jede Seite einzeln","Each pan separately")}</button>}
+              {offen && <small>{tr("Eine Änderung ist noch offen. Verändere die andere Schale entsprechend oder nutze Zurück. Erst dann kannst du wieder gruppieren.","A change is unfinished. Match it on the other pan or use Undo before grouping again.")}</small>}
+              {offen && !lp && bedienmodus!=="classic" && spiegelbar(active) && <button type="button" onClick={spiegeln}>{tr("Andere Seite genauso verändern","Match the other pan")}</button>}
+              {bedienmodus==="group" && !gruppenAktiv && <small>{tr("Wähle Haufen markieren, um mit Finger oder Stift einzukreisen.","Choose Mark piles to circle with a finger or pen.")}</small>}
+              {!gruppenAktiv && !offen && !stage && <div className="waage-auto-teilen"><span>{tr("Automatisch aufteilen:","Split automatically:")}</span>{[2,3,4,5].map(n=><button key={n} type="button" onClick={()=>startStage("div",n)}>{n}</button>)}</div>}
+            </div>}
+
             <div role="status" aria-live="polite" style={{
               display: bare ? "none" : "flex", gap: 8, marginTop: 8, padding: 12, borderRadius: 10,
               background: msg.ok ? "rgba(62,122,86,.10)" : "rgba(176,69,58,.10)",
@@ -1292,7 +1356,7 @@ export default function WaagemodellApp() {
 
             {/* Die Kiste: hier liegen die Teile. Herausziehen legt dazu, hineinlegen nimmt weg. */}
             <div data-drop="tray" style={{
-              ...kisteStil, marginTop: 10, display: bare || waageVerdeckt || nurProbieren ? "none" : "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
+              ...kisteStil, marginTop: 10, display: bare || waageVerdeckt || nurProbieren || gruppenAktiv ? "none" : "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
               outline: hot === "tray" ? `3px dashed ${kisteStil.color}` : "none",
             }}>
               <span style={{ fontFamily: kisteStil.fontFamily, fontWeight: 800, fontSize: 15, letterSpacing: ".04em" }}>{tr("Kiste", "Box")}</span>
@@ -1379,7 +1443,9 @@ export default function WaagemodellApp() {
             )}
 
             {/* Zone C: Umformungsleiste – jede Taste ist genau eine Äquivalenzumformung */}
-            {phase === "umformen" && !nurProbieren && <div style={{ ...card, marginTop: 10, opacity: offen ? 0.5 : 1 }}>
+            {phase === "umformen" && !nurProbieren && !gruppenAktiv && <div style={{ ...card, marginTop: 10, opacity: offen ? 0.5 : 1 }}>
+              <button type="button" className="waage-rechenmenue" aria-expanded={rechenOffen || waageVerdeckt || presenting} onClick={()=>setRechenOffen(!rechenOffen)} disabled={waageVerdeckt || presenting}>{tr("Mathematische Umformungen", "Mathematical transformations")}{rechenOffen || waageVerdeckt || presenting ? <ChevronUp size={18}/> : <ChevronDown size={18}/>}</button>
+              {(rechenOffen || waageVerdeckt || presenting) && <div style={{marginTop:8}}>
               <div style={eyebrow}>{tr("Auf beiden Seiten zugleich", "On both sides at once")}{scales.length > 1 ? tr(` — Waage (${active.label})`, ` — scale (${active.label})`) : ""}</div>
               {offen && <div style={{ fontSize: 13, color: C.neg, marginBottom: 8 }}>{tr("Erst die Waage wieder ins Gleichgewicht bringen – oder mit „zurück“ den letzten Zug zurücknehmen.", "First balance the scale again – or take back the last move with “undo”.")}</div>}
               <div className="flex items-center gap-2" style={{ flexWrap: "wrap", marginBottom: 8 }}>
@@ -1420,6 +1486,7 @@ export default function WaagemodellApp() {
                   </div>
                 </div>
               )}
+              </div>}
             </div>}
 
             <div style={{ ...card, marginTop: 10, display: phase === "bauen" || bare || (lp && !probieren) ? "none" : "block" }}>

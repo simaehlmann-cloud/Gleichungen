@@ -34,7 +34,10 @@ export default function (t) {
   t("Rechtliches schließt sich", !rahmen());
 
   klick(document.querySelector("#t-gl"));
-  t("Block Gleichungen führt zur Arbeitsfläche", !!knopf("Start") && !!knopf("− Kugel"));
+  t("Block Gleichungen führt zur Arbeitsfläche", !!knopf("Start") && !!knopf("Haufen markieren"));
+  t("Geführter Modus startet mit eingeklapptem Rechenmenü", !knopf("− Kugel"));
+  klick(knopf("Mathematische Umformungen"));
+  t("Rechenmenü ist aufklappbar", !!knopf("− Kugel"));
   t("Comic ist die Standardwaage", document.querySelector("[data-waage]").getAttribute("data-waage") === "comic");
   t("Rechenweg ist zuerst ausgeblendet", !txt().includes("Symbolische Ebene"));
   const reihenfolge = [...document.querySelectorAll("[data-waage], [data-drop='tray']")].map((e) => e.getAttribute("data-drop") || "waage");

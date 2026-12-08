@@ -33,6 +33,7 @@ export function makeDom(search = "", { frisch = false, sprache = "de" } = {}) {
   if (!frisch) {
     dom.window.localStorage.setItem("waagemodell-rechts", "1");
     dom.window.localStorage.setItem("waagemodell-stil", "klassisch");
+    dom.window.localStorage.setItem("waagemodell-bedienmodus", "classic");
   }
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const fehler = [];

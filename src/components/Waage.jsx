@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { C, MONO, SERIF } from "../lib/tokens.js";
 import { tr } from "../lib/i18n.js";
 import { stilOf } from "../lib/stile.js";
-import { F, KIND, panScale, panVal, panEmpty, termStr, eqOf } from "../lib/fraction.js";
+import { F, KIND, panScale, panVal, panEmpty, termStr, eqOf, fAbs } from "../lib/fraction.js";
 import { Piece, pieces } from "./Piece.jsx";
 
 /* ================= Ausschwingen =================
@@ -154,7 +154,7 @@ function GestellReal({ S, ends, winkel, uid }) {
 const GESTELL = { klassisch: GestellKlassisch, comic: GestellComic, real: GestellReal };
 
 /* ================= Waage ================= */
-function Waage({ scale, xv, yv, z, ctx, stil = "comic", ohneLabel = false, active, onFocus, onPieceDown, onPieceActivate, hot, stage, drag, coupled, hl, setHl, enter, broken, phase, hint, kalkuel }) {
+function Waage({ scale, xv, yv, z, ctx, stil = "comic", ohneLabel = false, active, onFocus, onPieceDown, onPieceActivate, hot, stage, drag, coupled, hl, setHl, enter, broken, phase, hint, kalkuel, groupMarks }) {
   const S = stilOf(stil);
   const haengt = S.hang > 0;
   const cx = 200, py = S.pivotY;
@@ -189,6 +189,12 @@ function Waage({ scale, xv, yv, z, ctx, stil = "comic", ohneLabel = false, activ
     );
   };
 
+  const annotate = (elements, count, side) => groupMarks == null ? elements : elements.map(el => {
+    const id = side + ':' + el.key;
+    const abs = fAbs(count);
+    const n = abs.d !== 1 || abs.n > 140 ? count.n : (count.n < 0 ? -1 : 1) * (String(el.key).includes('b') ? 10 : 1);
+    return React.cloneElement(el, { groupInfo: { id, side, n, d: abs.d, mark: groupMarks[id] }, onPointerDown: undefined, onActivate: undefined });
+  });
   const renderPan = (side, i) => {
     const p = scale[side];
     const isHot = hot === `pan:${scale.id}:${side}`;
@@ -218,14 +224,15 @@ function Waage({ scale, xv, yv, z, ctx, stil = "comic", ohneLabel = false, activ
         }}>
           {staged ? renderGroups(p)
             : panEmpty(p) && !trayGhost ? <span style={{ fontFamily: schrift, fontSize: 12 * z, color: S.text2 }}>{tr("leer", "empty")}</span>
-              : KIND.flatMap((k) => pieces(p[k], k, ctx, z, (e, sign, menge) => onPieceDown(e, k, { scaleId: scale.id, side, sign, menge }), {
+              : KIND.flatMap((k) => annotate(pieces(p[k], k, ctx, z, (e, sign, menge) => onPieceDown(e, k, { scaleId: scale.id, side, sign, menge }), {
+                einzeln: groupMarks != null,
                 dimLast: fromHere && drag.kind === k,
                 markLast: partnerHere && drag.kind === k,
                 glow: hl && hl.scaleId === scale.id && hl.side === side && hl.kind === k,
                 enterFrom: enter && enter[`${scale.id}:${side}:${k}`],
                 onHover: (kk) => setHl(kk ? { scaleId: scale.id, side, kind: kk } : null),
                 onActivate: (k2, sign, menge) => onPieceActivate(k2, { scaleId: scale.id, side, sign, menge }),
-              }))}
+              }), p[k], side))}
           {trayGhost && !staged && <Piece placeholder kind={drag.kind} neg={drag.sign < 0} ctx={ctx} z={z} />}
         </div>
         {term}

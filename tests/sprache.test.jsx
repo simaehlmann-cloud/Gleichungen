@@ -113,6 +113,7 @@ export default function (t) {
   tippe(eingabefeld(), "3x + 2 = x + 8");
   klick(knopf("Build scale"));
   t("Waage gebaut (englisch)", txt().includes("Scale built."));
+  klick(knopf("Mathematical transformations"));
   klick(knopf("− ball"));
   klick(knopf("− ball"));
   t("Umformung englisch gemeldet", txt().includes("on both sides – the scale stays balanced."));
