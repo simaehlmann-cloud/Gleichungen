@@ -74,4 +74,4 @@ function relation(L, R, xv, yv) {
   return Math.abs(d) < 1e-9 ? "=" : d > 0 ? ">" : "<";
 }
 
-export { representable, repairSteps, levelValues, mkScale, withStep, resetUid, einseitig, relation, panSub };
+export { representable, repairSteps, levelValues, mkScale, withStep, resetUid, einseitig, relation, panSub, deltaNote };
