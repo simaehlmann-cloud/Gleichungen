@@ -33,3 +33,19 @@ export function punktImLasso(p, polygon) {
   }
   return innen;
 }
+
+// Gleiche Haufen links und rechts (nicht alle Teile): auf beiden Seiten wegnehmen.
+// Beispiel 3x+5=14: links und rechts je einen Haufen „2“ markiert → 3x+3=12, Schritt „− 2“.
+export function pruefeWegnehmen(scale, gruppen) {
+  if (!scale || scale.anker) return { ok: false, grund: 'offen' };
+  const n = gruppen.L.length;
+  if (n < 1 || gruppen.R.length !== n) return { ok: false, grund: 'anzahl' };
+  const T = gruppen.L[0].term;
+  const alle = [...gruppen.L, ...gruppen.R];
+  const ids = alle.flatMap(g => g.ids);
+  if (new Set(ids).size !== ids.length || alle.some(g => !g.ids.length || panEmpty(g.term))) return { ok: false, grund: 'doppelt' };
+  if (!alle.every(g => gleicheTerme(g.term, T))) return { ok: false, grund: 'verschieden' };
+  const weg = panScale(T, F(n));
+  const minus = panScale(weg, F(-1));
+  return { ok: true, n, weg, d: minus, L: panAdd(scale.L, minus), R: panAdd(scale.R, minus) };
+}
