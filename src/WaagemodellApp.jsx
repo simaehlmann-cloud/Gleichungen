@@ -9,14 +9,14 @@ import {
 import { C, MONO, SERIF } from "./lib/tokens.js";
 import {
   F, fEq, fAdd, fSub, fMul, fDiv, fVal, fZero, fAbs, fStr, isInt,
-  KIND, P, panAdd, panScale, panVal, panEmpty, termParts, eqOf, noteStr,
+  KIND, P, panAdd, panScale, panVal, panEmpty, termParts, termStr, eqOf, noteStr,
 } from "./lib/fraction.js";
 import { Capacitor } from "@capacitor/core";
 import { exportPDF, exitAndroid } from "./lib/exportPDF.js";
 import { series, worksheetPDF, currentWorksheetPDF } from "./lib/worksheet.js";
 import { decodeState, encodeState, STATE_STORAGE_KEY, blockedLinkFeature } from "./lib/stateCodec.js";
 import { parseEquation } from "./lib/parser.js";
-import { representable, repairSteps, levelValues, mkScale, withStep, resetUid, einseitig, relation, panSub } from "./lib/model.js";
+import { representable, repairSteps, levelValues, mkScale, withStep, resetUid, einseitig, relation, panSub, deltaNote } from "./lib/model.js";
 import { MELDUNGEN, CONTEXTS, sachtext } from "./lib/texts.js";
 import { STILE, STIL_KEYS, stilOf, stilLaden, stilSpeichern } from "./lib/stile.js";
 import { useVollversion, FUNKTIONEN } from "./lib/vollversion.js";
@@ -24,7 +24,7 @@ import { A1, A2, LEVELS, genTask, genNeg } from "./lib/tasks.js";
 import { Piece } from "./components/Piece.jsx";
 import { Waage } from "./components/Waage.jsx";
 import { Gruppieren } from "./components/Gruppieren.jsx";
-import { pruefeGruppen } from "./lib/gruppieren.js";
+import { pruefeGruppen, pruefeWegnehmen } from "./lib/gruppieren.js";
 import { Startseite, Ueber, Rechtliches } from "./components/Startseite.jsx";
 import { LernpfadUebersicht, LernpfadLeiste } from "./components/Lernpfad.jsx";
 import { STATIONEN, bewerte, pruefeVorstufe, loese, loesungsText, zahl } from "./lib/lernpfade.js";
@@ -364,6 +364,18 @@ export default function WaagemodellApp() {
       const r = pruefeGruppen(s, gruppen);
       if (!r.ok) { setMsg({t:tr("Die Haufen passen noch nicht.","The piles do not match yet."),ok:false}); return; }
       commit(scales.map(v=>v.id===id?withStep(v,r.L,r.R,{op:"div",n:r.n}):v), {t:tr(`Richtig! Auf beiden Seiten bleibt ein Haufen. Du hast durch ${r.n} geteilt.`,`Correct! One pile remains on each pan. You divided by ${r.n}.`),ok:true});
+      setGruppenWerkzeug(false);
+    } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({t:e.message,ok:false}); }
+  };
+  /* Gleiche Haufen links und rechts markiert → auf beiden Seiten wegnehmen (Subtraktion) */
+  const gruppenWegnehmen = (id, gruppen) => {
+    try {
+      const s = scales.find(v => v.id === id);
+      if (!gruppenMoeglich || !s || s.id !== active.id) return;
+      const r = pruefeWegnehmen(s, gruppen);
+      if (!r.ok) { setMsg({t:tr("Die Haufen passen noch nicht.","The piles do not match yet."),ok:false}); return; }
+      const w = termStr(r.weg, ctx.sym);
+      commit(scales.map(v=>v.id===id?withStep(v,r.L,r.R,deltaNote(r.d)):v), {t:tr(`Auf beiden Seiten ${w} weggenommen – das Gleichgewicht bleibt.`,`Took ${w} away on both sides – the scale stays balanced.`),ok:true});
       setGruppenWerkzeug(false);
     } catch (e) { if (!(e instanceof RangeError)) throw e; setMsg({t:e.message,ok:false}); }
   };
@@ -1294,7 +1306,7 @@ export default function WaagemodellApp() {
                     onPieceActivate={(kind, from) => { setActiveId(s.id); pieceActivate(kind, from); }} />;
                 return (
                 <div key={s.id} style={{ flex: `1 1 ${400 * z}px`, minWidth: 0 }}>
-                  {gruppenAktiv && s.id === active.id ? <Gruppieren scale={s} ctx={ctx} onApply={gruppenAnwenden} onClose={()=>setGruppenWerkzeug(false)}>{renderWaage}</Gruppieren> : renderWaage()}
+                  {gruppenAktiv && s.id === active.id ? <Gruppieren scale={s} ctx={ctx} onApply={gruppenAnwenden} onWegnehmen={gruppenWegnehmen} onClose={()=>setGruppenWerkzeug(false)}>{renderWaage}</Gruppieren> : renderWaage()}
                   {idx >= (task.length || (mode === "lgs" ? 2 : 1)) && (
                     <div style={{ textAlign: "center", marginTop: -6 }}>
                       <button style={btn({ padding: "2px 8px", color: C.ink2 })}
