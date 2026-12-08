@@ -53,10 +53,9 @@ function look(kind, neg, ctx) {
   const s = ctx && ctx.stil;
   return s === "comic" ? lookComic(kind, neg, ctx) : s === "real" ? lookReal(kind, neg, ctx) : lookKlassisch(kind, neg, ctx);
 }
-const groupAttrs = g => g ? { "data-group-id": g.id, "data-group-side": g.side, "data-group-n": g.n, "data-group-d": g.d, "data-group-mark": g.mark, "aria-pressed": g.mark != null } : {};
-function Piece({ kind, neg, ctx, z = 1, label, onPointerDown, onActivate, onHover, ghost, title, deco = {}, placeholder, groupInfo }) {
+function Piece({ kind, neg, ctx, z = 1, label, onPointerDown, onActivate, onHover, ghost, title, deco = {}, placeholder }) {
   const L = look(kind, neg, ctx);
-  const w = Math.max(kind === "k" ? (L.shape === "stick" ? 12 : 26) : 30, label ? Math.min(170, label.length * 6 + 8) : 0) * z;
+  const w = (kind === "k" ? (L.shape === "stick" ? 12 : 26) : 30) * z;
   const h = (L.shape === "stick" ? 30 : kind === "k" ? 26 : 30) * z;
   const ring = deco.mark ? `0 0 0 3px rgba(168,130,60,.60)` : deco.glow ? `0 0 0 3px rgba(44,95,138,.55)` : null;
   if (placeholder) return (
@@ -66,7 +65,7 @@ function Piece({ kind, neg, ctx, z = 1, label, onPointerDown, onActivate, onHove
     }} />
   );
   return (
-    <button {...groupAttrs(groupInfo)} data-piece={kind} data-neg={neg ? "1" : "0"}
+    <button data-piece={kind} data-neg={neg ? "1" : "0"}
       onPointerDown={onPointerDown}
       onKeyDown={onActivate ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onActivate(); } } : undefined}
       onPointerEnter={onHover ? () => onHover(kind) : undefined}
@@ -85,14 +84,14 @@ function Piece({ kind, neg, ctx, z = 1, label, onPointerDown, onActivate, onHove
         transform: ghost ? "scale(1.15)" : deco.mark || deco.glow ? "translateY(-3px)" : "none",
         transition: "transform .18s ease, box-shadow .18s ease, opacity .18s ease",
         animation: deco.enter ? "waageDrop .42s cubic-bezier(.34,1.3,.5,1)" : deco.mark ? "waagePulse 1.1s ease-in-out infinite" : "none",
-      }}>{label !== undefined ? <span style={{ minWidth: 0, overflowWrap: "anywhere", lineHeight: 1.05 }}>{label}</span> : L.label}</button>
+      }}>{label !== undefined ? label : L.label}</button>
   );
 }
-function Bundle({ kind, neg, ctx, z = 1, onPointerDown, onActivate, title, groupInfo }) {
+function Bundle({ kind, neg, ctx, z = 1, onPointerDown, onActivate, title }) {
   const L = look(kind, neg, ctx);
   const w = (kind === "k" ? 26 : 30) * z;
   return (
-    <button {...groupAttrs(groupInfo)} data-piece={kind} data-neg={neg ? "1" : "0"} data-bundle="10" onPointerDown={onPointerDown} title={title}
+    <button data-piece={kind} data-neg={neg ? "1" : "0"} data-bundle="10" onPointerDown={onPointerDown} title={title}
       aria-label={tr(`Zehnerbündel ${kind === "k" ? ctx.unit : kind === "x" ? ctx.xName : ctx.yName}`, `bundle of ten: ${kind === "k" ? ctx.unit : kind === "x" ? ctx.xName : ctx.yName}`)}
       onKeyDown={onActivate ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onActivate(); } } : undefined}
       style={{
@@ -123,11 +122,7 @@ function pieces(count, kind, ctx, z, onDown, opts = {}) {
   if (!isInt(abs)) return [<Piece key={kind + "f"} kind={kind} neg={neg} ctx={ctx} z={z} onHover={opts.onHover}
     deco={{ glow: opts.glow }} label={fStr(abs) + (kind === "k" ? "" : ctx.sym[kind])} onPointerDown={down} />];
   const n = abs.n;
-  // Große Anzahlen kompakt anzeigen, statt Millionen DOM-Elemente zu erzeugen.
-  if (n > 140) return [<Piece key={kind + "many"} kind={kind} neg={neg} ctx={ctx} z={z}
-    label={(neg ? "−" : "") + String(n) + (kind === "k" ? "" : ctx.sym[kind])} onPointerDown={down} onActivate={act1}
-    title={tr(`${neg ? "−" : ""}${n} Teile – Tippen oder Ziehen bewegt ein Teil`, `${neg ? "−" : ""}${n} pieces – tap or drag to move one`)} />];
-  if (n > (opts.einzeln ? 24 : 14)) {
+  if (n > 14) {
     const bundles = Math.floor(n / 10), rest = n % 10;
     const downB = onDown ? (e) => onDown(e, neg ? -1 : 1, 10) : undefined;
     for (let b = 0; b < bundles; b++) {
