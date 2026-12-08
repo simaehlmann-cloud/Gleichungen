@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { tr } from '../lib/i18n.js';
 import { termStr } from '../lib/fraction.js';
-import { gruppenTerm, gleicheTerme, pruefeGruppen, punktImLasso } from '../lib/gruppieren.js';
+import { gruppenTerm, gleicheTerme, pruefeGruppen, pruefeWegnehmen, punktImLasso } from '../lib/gruppieren.js';
 const leer = () => ({ L: [], R: [] });
 
 // Nur im bewusst gewählten Werkzeug aktiv. Markierungen leben nicht im Rechenstand.
-export function Gruppieren({ scale, ctx, children, onApply, onClose }) {
+export function Gruppieren({ scale, ctx, children, onApply, onWegnehmen, onClose }) {
   const canvas = useRef(null), gesture = useRef(null);
   const [linie, setLinie] = useState([]);
   const [wahl, setWahl] = useState([]);
@@ -72,6 +72,9 @@ export function Gruppieren({ scale, ctx, children, onApply, onClose }) {
   };
   let check={ok:false}; try { check=pruefeGruppen(scale,gruppen); } catch { /* zu große Zahlen */ }
   const ready=check.ok && wahl.length===0;
+  let weg={ok:false}; try { weg=pruefeWegnehmen(scale,gruppen); } catch { /* zu große Zahlen */ }
+  const wegBereit=!!onWegnehmen && weg.ok && !check.ok && wahl.length===0;
+  const wegText=wegBereit?termStr(weg.weg,ctx.sym):'';
   return <>
     <div ref={canvas} className="waage-lasso" data-gruppierflaeche data-gruppen-bereit={ready ? "1" : undefined} onPointerDownCapture={start} onPointerMove={move}
       onPointerUp={e=>ende(e)} onPointerCancel={e=>ende(e,true)} onLostPointerCapture={e=>ende(e,true)}
@@ -86,12 +89,13 @@ export function Gruppieren({ scale, ctx, children, onApply, onClose }) {
       <div className="waage-gruppenstatus">
         {['L','R'].map(s=><div key={s}><b>{s==='L'?tr('Links','Left'):tr('Rechts','Right')}: {gruppen[s].length}</b> {tr('Haufen','piles')}{gruppen[s][0]&&<><div>{tr('je','each')} {termStr(gruppen[s][0].term,ctx.sym)}</div><button type="button" className="waage-gruppe-loesen" onClick={()=>{setGruppen(p=>({...p,[s]:p[s].slice(0,-1)}));setWahl([]);setHinweis(null);}}>{tr('Letzten Haufen lösen','Undo last pile')}</button></>}</div>)}
       </div>
-      <div role="status" aria-live="polite">{hinweis || (ready?tr('Geschafft! Die Haufen mit der Nummer 1 bleiben. Die blassen Haufen kannst du wegnehmen.','Great! Piles numbered 1 stay. You can remove the faded piles.'):wahl.length?tr(`${wahl.length} Teile markiert.`,`${wahl.length} pieces selected.`):tr('Alle Teile sollen zu einem Haufen gehören.','Every piece should belong to a pile.'))}</div>
+      <div role="status" aria-live="polite">{hinweis || (wegBereit?tr(`Links und rechts liegen gleiche Haufen. Du kannst sie auf beiden Seiten wegnehmen (− ${wegText}).`,`Both pans have matching piles. You can take them away on both sides (− ${wegText}).`):ready?tr('Geschafft! Die Haufen mit der Nummer 1 bleiben. Die blassen Haufen kannst du wegnehmen.','Great! Piles numbered 1 stay. You can remove the faded piles.'):wahl.length?tr(`${wahl.length} Teile markiert.`,`${wahl.length} pieces selected.`):tr('Alle Teile sollen zu einem Haufen gehören.','Every piece should belong to a pile.'))}</div>
       <div className="waage-werkzeuge">
         <button type="button" disabled={!wahl.length} onClick={bilden}>{tr('Haufen bilden','Make pile')}</button>
         <button type="button" disabled={!wahl.length} onClick={()=>{setWahl([]);setHinweis(null);}}>{tr('Markierung löschen','Clear selection')}</button>
         <button type="button" disabled={!gruppen.L.length&&!gruppen.R.length} onClick={()=>{setGruppen(leer());setWahl([]);setHinweis(null);}}>{tr('Haufen zurücksetzen','Reset piles')}</button>
         <button type="button" onClick={onClose}>{tr('Abbrechen','Cancel')}</button>
+        {wegBereit && <button type="button" className="waage-werkzeug-primaer" onClick={()=>onWegnehmen(scale.id,gruppen)}>{tr(`Auf beiden Seiten wegnehmen (− ${wegText})`,`Take away on both sides (− ${wegText})`)}</button>}
         <button type="button" className="waage-werkzeug-primaer" disabled={!ready} onClick={()=>onApply(scale.id,gruppen)}>{tr('Je einen Haufen behalten','Keep one pile each')}{ready?` (:${check.n})`:''}</button>
       </div>
       <small>{tr('Bei Bündeln, Brüchen oder sehr großen Zahlen: Nutze alternativ „Automatisch aufteilen“ unter der Waage.','For bundles, fractions or very large numbers, use “Split automatically” below the scale instead.')}</small>
