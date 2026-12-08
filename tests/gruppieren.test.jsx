@@ -1,9 +1,18 @@
 import { F, P, fEq } from '../src/lib/fraction.js';
 import { mkScale, withStep } from '../src/lib/model.js';
-import { gruppenTerm, gleicheTerme, pruefeGruppen, punktImLasso } from '../src/lib/gruppieren.js';
+import { gruppenTerm, gleicheTerme, pruefeGruppen, pruefeWegnehmen, punktImLasso } from '../src/lib/gruppieren.js';
 const gruppe = (term, id) => ({ term, ids:[id] });
 const piles = (n, term, side) => Array.from({length:n},(_,i)=>gruppe(term,side+i));
 export default function(t) {
+  {
+    const s=mkScale('I',P(3,0,5),P(0,0,14));
+    const w=pruefeWegnehmen(s,{L:[gruppe(P(0,0,2),'a')],R:[gruppe(P(0,0,2),'b')]});
+    t('Je ein gleicher Haufen links und rechts: wegnehmen ergibt 3x+3=12',w.ok&&gleicheTerme(w.L,P(3,0,3))&&gleicheTerme(w.R,P(0,0,12)));
+    t('Wegnehmen: verschiedene Haufen abgelehnt',!pruefeWegnehmen(s,{L:[gruppe(P(0,0,2),'a')],R:[gruppe(P(0,0,3),'b')]}).ok);
+    t('Wegnehmen: nur eine Seite markiert abgelehnt',!pruefeWegnehmen(s,{L:[gruppe(P(0,0,2),'a')],R:[]}).ok);
+    t('Wegnehmen: x-Haufen auf beiden Seiten',pruefeWegnehmen(mkScale('I',P(3,0,2),P(1,0,8)),{L:[gruppe(P(1,0,0),'a')],R:[gruppe(P(1,0,0),'b')]}).ok);
+    t('Wegnehmen bei offener Änderung blockiert',!pruefeWegnehmen({...s,anker:{L:s.L,R:s.R}},{L:[gruppe(P(0,0,2),'a')],R:[gruppe(P(0,0,2),'b')]}).ok);
+  }
   const s=mkScale('I',P(3,0,6),P(0,0,15));
   const g={L:piles(3,P(1,0,2),'L'),R:piles(3,P(0,0,5),'R')};
   const r=pruefeGruppen(s,g);
